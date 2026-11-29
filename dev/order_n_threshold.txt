@@ -1,0 +1,79 @@
+threads 4; seconds: first value (VolModel / StepModel), further value (VolModel / StepModel), difference of the two values
+linear trend
+   2 regimes: first   0.0110 /   0.0414 (ratio   0.27) | further  0.0052 /  0.0051 | 1.7e-16
+   3 regimes: first   0.0169 /   0.0406 (ratio   0.42) | further  0.0056 /  0.0054 | 1.1e-15
+   4 regimes: first   0.0257 /   0.0406 (ratio   0.63) | further  0.0050 /  0.0050 | 5.6e-16
+   5 regimes: first   0.0401 /   0.0410 (ratio   0.98) | further  0.0051 /  0.0051 | 2.0e-16
+   6 regimes: first   0.0604 /   0.0415 (ratio   1.46) | further  0.0049 /  0.0052 | 1.5e-15
+   7 regimes: first   0.0866 /   0.0430 (ratio   2.01) | further  0.0047 /  0.0054 | 3.5e-15
+   8 regimes: first   0.1221 /   0.0426 (ratio   2.87) | further  0.0050 /  0.0050 | 2.7e-15
+  10 regimes: first   0.2101 /   0.0433 (ratio   4.85) | further  0.0050 /  0.0051 | 2.5e-15
+  12 regimes: first   0.3460 /   0.0445 (ratio   7.77) | further  0.0050 /  0.0051 | 8.7e-16
+  16 regimes: first   0.8345 /   0.0470 (ratio  17.74) | further  0.0048 /  0.0052 | 2.4e-15
+  24 regimes: first   2.7905 /   0.0517 (ratio  53.94) | further  0.0052 /  0.0052 | 3.2e-15
+  32 regimes: first   7.1382 /   0.0565 (ratio 126.30) | further  0.0052 /  0.0053 | 2.6e-15
+level and slope break at 0.4
+   2 regimes: first   0.0265 /   0.2070 (ratio   0.13) | further  0.0069 /  0.0067 | 1.3e-14
+   3 regimes: first   0.0375 /   0.1819 (ratio   0.21) | further  0.0076 /  0.0075 | 1.0e-14
+   4 regimes: first   0.0527 /   0.1824 (ratio   0.29) | further  0.0061 /  0.0063 | 5.9e-15
+   5 regimes: first   0.0555 /   0.2073 (ratio   0.27) | further  0.0068 /  0.0068 | 2.7e-15
+   6 regimes: first   0.0906 /   0.0545 (ratio   1.66) | further  0.0069 /  0.0072 | 8.8e-15
+   7 regimes: first   0.1281 /   0.0560 (ratio   2.29) | further  0.0079 /  0.0080 | 2.9e-15
+   8 regimes: first   0.1868 /   0.2051 (ratio   0.91) | further  0.0067 /  0.0069 | 1.3e-14
+  10 regimes: first   0.2147 /   0.0560 (ratio   3.83) | further  0.0061 /  0.0065 | 2.6e-15
+  12 regimes: first   0.4331 /   0.0568 (ratio   7.62) | further  0.0062 /  0.0065 | 1.2e-15
+  16 regimes: first   0.9325 /   0.0606 (ratio  15.39) | further  0.0064 /  0.0069 | 9.5e-15
+  24 regimes: first   3.1084 /   0.0676 (ratio  45.98) | further  0.0070 /  0.0072 | 1.3e-14
+  32 regimes: first   7.6094 /   0.0747 (ratio 101.83) | further  0.0070 /  0.0072 | 5.9e-15
+slope break at 0.4, detrended first
+   2 regimes: first   0.0178 /   0.0486 (ratio   0.37) | further  0.0051 /  0.0051 | 1.2e-14
+   3 regimes: first   0.0281 /   0.0479 (ratio   0.59) | further  0.0053 /  0.0056 | 1.4e-15
+   4 regimes: first   0.0415 /   0.0482 (ratio   0.86) | further  0.0049 /  0.0049 | 6.2e-15
+   5 regimes: first   0.0423 /   0.0488 (ratio   0.87) | further  0.0049 /  0.0051 | 2.8e-15
+   6 regimes: first   0.0869 /   0.0498 (ratio   1.74) | further  0.0050 /  0.0055 | 3.9e-15
+   7 regimes: first   0.1234 /   0.0506 (ratio   2.44) | further  0.0053 /  0.0051 | 6.7e-16
+   8 regimes: first   0.1626 /   0.0501 (ratio   3.24) | further  0.0047 /  0.0051 | 9.6e-15
+  10 regimes: first   0.2129 /   0.0508 (ratio   4.19) | further  0.0050 /  0.0051 | 6.5e-16
+  12 regimes: first   0.4375 /   0.0532 (ratio   8.22) | further  0.0048 /  0.0052 | 2.4e-16
+  16 regimes: first   0.9587 /   0.0562 (ratio  17.07) | further  0.0049 /  0.0053 | 6.3e-15
+  24 regimes: first   3.0941 /   0.0621 (ratio  49.83) | further  0.0048 /  0.0053 | 1.4e-14
+  32 regimes: first   7.7494 /   0.0686 (ratio 112.88) | further  0.0051 /  0.0052 | 8.5e-16
+slope break at 0.4, GLS at -17
+   2 regimes: first   0.0428 /   0.1515 (ratio   0.28) | further  0.0056 /  0.0055 | 1.1e-15
+   3 regimes: first   0.0699 /   0.0814 (ratio   0.86) | further  0.0034 /  0.0038 | 1.6e-15
+   4 regimes: first   0.1256 /   0.1463 (ratio   0.86) | further  0.0053 /  0.0054 | 2.2e-15
+   5 regimes: first   0.1388 /   0.2707 (ratio   0.51) | further  0.0089 /  0.0090 | 1.0e-15
+   6 regimes: first   0.2909 /   0.1477 (ratio   1.97) | further  0.0048 /  0.0052 | 4.2e-15
+   7 regimes: first   0.4388 /   0.2733 (ratio   1.61) | further  0.0086 /  0.0091 | 1.2e-15
+   8 regimes: first   0.5804 /   0.1504 (ratio   3.86) | further  0.0051 /  0.0055 | 2.1e-15
+  10 regimes: first   0.7598 /   0.1501 (ratio   5.06) | further  0.0050 /  0.0055 | 2.1e-15
+  12 regimes: first   1.5833 /   0.1537 (ratio  10.30) | further  0.0053 /  0.0053 | 6.9e-18
+  16 regimes: first   3.4464 /   0.1570 (ratio  21.95) | further  0.0050 /  0.0055 | 3.9e-15
+  24 regimes: first  11.3002 /   0.2909 (ratio  38.85) | further  0.0090 /  0.0088 | 4.2e-15
+  32 regimes: first  26.6786 /   0.1695 (ratio 157.43) | further  0.0053 /  0.0052 | 2.7e-15
+linear trend, stationary start, c = -5
+   2 regimes: first   0.0111 /   0.0418 (ratio   0.27) | further  0.0052 /  0.0051 | 3.1e-16
+   3 regimes: first   0.0172 /   0.0407 (ratio   0.42) | further  0.0052 /  0.0053 | 1.7e-16
+   4 regimes: first   0.0258 /   0.0408 (ratio   0.63) | further  0.0049 /  0.0049 | 8.9e-16
+   5 regimes: first   0.0395 /   0.0411 (ratio   0.96) | further  0.0049 /  0.0050 | 1.1e-16
+   6 regimes: first   0.0591 /   0.0417 (ratio   1.42) | further  0.0052 /  0.0051 | 4.7e-16
+   7 regimes: first   0.0839 /   0.0422 (ratio   1.99) | further  0.0050 /  0.0049 | 2.6e-16
+   8 regimes: first   0.1199 /   0.0428 (ratio   2.80) | further  0.0050 /  0.0048 | 6.1e-16
+  10 regimes: first   0.2070 /   0.0433 (ratio   4.78) | further  0.0050 /  0.0051 | 8.3e-17
+  12 regimes: first   0.3411 /   0.0445 (ratio   7.67) | further  0.0050 /  0.0051 | 8.0e-16
+  16 regimes: first   0.8004 /   0.0467 (ratio  17.13) | further  0.0048 /  0.0053 | 2.9e-16
+  24 regimes: first   2.6643 /   0.0511 (ratio  52.18) | further  0.0046 /  0.0051 | 5.6e-17
+  32 regimes: first   6.8406 /   0.0563 (ratio 121.54) | further  0.0050 /  0.0053 | 5.6e-16
+intercept
+   2 regimes: first   0.0097 /   0.0381 (ratio   0.25) | further  0.0049 /  0.0049 | 3.5e-17
+   3 regimes: first   0.0159 /   0.0370 (ratio   0.43) | further  0.0052 /  0.0051 | 8.3e-17
+   4 regimes: first   0.0250 /   0.0374 (ratio   0.67) | further  0.0047 /  0.0047 | 2.1e-16
+   5 regimes: first   0.0392 /   0.0378 (ratio   1.03) | further  0.0047 /  0.0047 | 2.4e-16
+   6 regimes: first   0.0591 /   0.0377 (ratio   1.57) | further  0.0049 /  0.0049 | 1.9e-16
+   7 regimes: first   0.0843 /   0.0384 (ratio   2.19) | further  0.0046 /  0.0047 | 3.1e-16
+   8 regimes: first   0.1210 /   0.0389 (ratio   3.11) | further  0.0048 /  0.0049 | 5.6e-17
+  10 regimes: first   0.2095 /   0.0396 (ratio   5.28) | further  0.0047 /  0.0049 | 1.4e-17
+  12 regimes: first   0.3449 /   0.0400 (ratio   8.61) | further  0.0048 /  0.0047 | 6.9e-17
+  16 regimes: first   0.8408 /   0.0418 (ratio  20.10) | further  0.0047 /  0.0051 | 2.6e-16
+  24 regimes: first   2.8048 /   0.0449 (ratio  62.42) | further  0.0045 /  0.0051 | 2.0e-16
+  32 regimes: first   7.1353 /   0.0478 (ratio 149.21) | further  0.0048 /  0.0051 | 1.7e-16

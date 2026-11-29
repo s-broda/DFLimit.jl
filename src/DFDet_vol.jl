@@ -591,12 +591,12 @@ end
 """
     vol_path(VM; phi = nothing, hfac = 1) -> CPath
 
-The outer contour of the volatility model at the angle phi and the step factor hfac (`cpath` on the model: the engine's
+The outer contour of the volatility model (a `VolModel` or a `StepModel`) at the angle phi and the step factor hfac (`cpath` on the model: the engine's
 hyperbola, steepened while a root group leaves its side of the imaginary axis, the vertical line beyond), with the roots
 and log P continued along it, cached.  `contour_eval` integrates on it.
 """
-function vol_path(VM::VolModel; phi = nothing, hfac::Real = 1.0)
-    key = hash((:volpath, dkey(VM.D), VM.P.cbar, VM.vol.lam, VM.vol.om, VM.cr, VM.start, VM.g0, VM.v0, phi === nothing ? -1.0 : Float64(phi), Float64(hfac)))
+function vol_path(VM::TransformModel; phi = nothing, hfac::Real = 1.0)
+    key = hash((:volpath, VM isa VolModel, dkey(VM.D), VM.P.cbar, VM.vol.lam, VM.vol.om, VM.cr, VM.start, VM.g0, VM.v0, phi === nothing ? -1.0 : Float64(phi), Float64(hfac)))
     hit = lock(CPLOCK) do; get(VOLCACHE, key, nothing); end
     hit === nothing || return hit::CPath
     CP = cpath(VM, minimum(VM.cr); phi, hfac)
@@ -632,7 +632,7 @@ start_phi(::VolModel) = VOL_PHI
 vol_hfac(hf::Float64, r::Symbol) = r in (:thin, :outer) ? VOL_HFAC : hf
 """the outer contour of the rule r with the step factor hf (as `rule_path`: :fine keeps the angle of the present rule's
 hyperbola with half its step, :finestep with the step of a fixed start without deterministic terms)"""
-function vol_rule_path(VM::VolModel, phi, hf::Float64, r::Symbol, c0::Float64 = 0.0)
+function vol_rule_path(VM::TransformModel, phi, hf::Float64, r::Symbol, c0::Float64 = 0.0)
     if phi === nothing && r in (:fine, :finestep)
         CP1 = vol_path(VM)
         isnan(CP1.h) && return CP1
@@ -642,7 +642,7 @@ function vol_rule_path(VM::VolModel, phi, hf::Float64, r::Symbol, c0::Float64 = 
     vol_path(VM; phi, hfac = hf)
 end
 """the outer contours of the variants of the checked computation (`verify_eval`, as `variant_path`) for the volatility model"""
-function vol_variant(VM::VolModel, CP::CPath, level::Int)
+function vol_variant(VM::TransformModel, CP::CPath, level::Int)
     isnan(CP.h) && return linecpath(VM, CP.c, CP.tstar, CP.tau; nq = level == 2 ? 48 : 32)
     level == 1 && return vol_path(VM; phi = min(CP.phi + 7.5 * pi / 180, 88 * pi / 180), hfac = 0.8)
     level == 0 && return vol_path(VM; phi = CP.phi, hfac = 0.8)
@@ -655,15 +655,17 @@ const VOL_FIXED_MSG = "with a volatility path (vol) the distribution with a fixe
 """the c below which the volatility extension refuses (the general engine's range below the unit root)"""
 const VOL_CMIN = -480.0
 """
-    vol_args(fn, D, c, start, gamma0, gls, vol, method) -> VolModel or nothing
+    vol_args(fn, D, c, start, gamma0, gls, vol, method; dense = false) -> VolModel, StepModel or nothing
 
 The checks of the arguments of the volatility extension and its model; nothing for one regime (the engine itself
-computes).  The variants: least squares detrending with a zero or a stationary start (that of the first regime), and with
+computes).  The model: `VolModel` below `STEP_MIN[]` regimes (and always with dense = true), from there on the model by
+two sweeps, `StepModel` (DFDet_step.jl), whose cost is linear in the number of regimes; the same statistic and the same
+values to rounding.  The variants: least squares detrending with a zero or a stationary start (that of the first regime), and with
 a zero start GLS detrending (gls = cbar) and the statistic that detrends first (`detrend_first`).  A fixed start is
 refused with more than one regime (`VOL_FIXED_MSG`): its transform is computed (`vol_qf`, and the model and the outer
 contour of `vol_model` with start = :fixed), its inversion on the engine's paths is not dependable under regimes.
 """
-function vol_args(fn::String, D::Determ, c, start::Symbol, gamma0::Real, gls, vol, method::Symbol)
+function vol_args(fn::String, D::Determ, c, start::Symbol, gamma0::Real, gls, vol, method::Symbol; dense::Bool = false)
     vol isa VolPath || throw(ArgumentError("$fn: vol must be a volatility path, volpath(breaks, omega)"))
     cr = regime_c(fn, vol, c)
     start in (:zero, :fixed, :stationary) || throw(ArgumentError("$fn: start must be :zero, :fixed or :stationary"))
@@ -680,12 +682,13 @@ function vol_args(fn::String, D::Determ, c, start::Symbol, gamma0::Real, gls, vo
     (start == :stationary && cr[1] >= 0) && throw(ArgumentError("$fn: " * VOL_STAT_MSG * "; c = $(c)"))
     (nregimes(vol) == 1) && return nothing
     zero0 || start == :stationary || throw(ArgumentError("$fn: " * VOL_FIXED_MSG))
+    (!dense && nregimes(vol) >= STEP_MIN[]) && return step_model(D, vol, cr; start = zero0 ? :zero : :stationary, gls)
     vol_model(D, vol, cr; start = zero0 ? :zero : :stationary, gls)
 end
 
 """the values of `dist_cdf` (which = 1) or `dist_pdf` (2) with a volatility path: one evaluation of the inversion on paths on
 the volatility model's outer contour by the rule of `path_region`, or the checked computation (verified = true)"""
-function vol_eval(D::Determ, xs::AbstractVector, c, which::Int, vol, phi, hfac, verified::Bool, vtol::Float64, VM::VolModel;
+function vol_eval(D::Determ, xs::AbstractVector, c, which::Int, vol, phi, hfac, verified::Bool, vtol::Float64, VM::TransformModel;
                   method::Symbol = :auto, rule::Symbol = :auto, kw...)
     c0 = Float64(get(kw, :c0, 0.0))
     isfinite(c0) || throw(ArgumentError("c0 must be a finite real scalar"))
@@ -703,8 +706,8 @@ end
 
 """the p-quantile with a volatility path (as `dist_quantile`: Newton's method with the density, the step limited to 1, then
 `newton_safe`)"""
-vol_quantile(D::Determ, p::Real, VM::VolModel; kw...) = vol_quantile_(D, p, VM; kw...)::Float64
-function vol_quantile_(D::Determ, p::Real, VM::VolModel; x0::Real, tol::Real, phi, hfac, rule::Symbol, kw...)
+vol_quantile(D::Determ, p::Real, VM::TransformModel; kw...) = vol_quantile_(D, p, VM; kw...)::Float64
+function vol_quantile_(D::Determ, p::Real, VM::TransformModel; x0::Real, tol::Real, phi, hfac, rule::Symbol, kw...)
     check_rule(rule)
     c0 = Float64(get(kw, :c0, 0.0))
     isfinite(c0) || throw(ArgumentError("c0 must be a finite real scalar"))

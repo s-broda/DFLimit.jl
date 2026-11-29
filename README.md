@@ -410,7 +410,11 @@ A volatility path covers any design with c <= 0, with least squares detrending a
 (`start = :stationary`, the stationary start of the first regime), and with a zero start GLS detrending (`gls`) and the
 statistic that detrends first (`detrend_first`); for a fixed start under regimes the transform is computed
 (`DFDet.vol_qf`) and the distribution is not. The volatility transform is the engine's
-with a diagonal tilt at the regime boundaries, so the outer contour, the inner integrals and the rules are the engine's. With rho the default computation is the inversion on two lines with the normal component in the kernel
+with a diagonal tilt at the regime boundaries, so the outer contour, the inner integrals and the rules are the engine's.
+From six regimes on (`DFDet.STEP_MIN`) the same transform is computed by two sweeps over the regimes, with the design's
+own functionals only (`DFDet.StepModel`): its cost is linear in the number of regimes, so that a path with one regime per
+observation, `volpath((1:n-1) ./ n, abs.(e))`, is practical (a first value at 661 regimes in 0.4 to 0.9 s, further
+values in milliseconds); the two computations agree to 1e-11 or better. With rho the default computation is the inversion on two lines with the normal component in the kernel
 (`method = :lines`), the normal average of the t-ratio's distribution function (`method = :mixture`) near |rho| = 1, with a
 fixed start and above the unit root; rho = 1 is the t-ratio itself, a negative rho its reflection. The extensions take the
 general engine whatever the rule `autoengine` (`engine = :classical` refuses them), except `rho = -1` for a classical

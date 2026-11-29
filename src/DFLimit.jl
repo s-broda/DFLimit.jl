@@ -70,6 +70,7 @@ Base.include(DFDet, joinpath(@__DIR__, "DFDet_line.jl"))   # the line integral f
 # functions), a normal component (rho: the covariate-augmented t-ratio and the predictive regression), and the statistics
 # of a pair of complex unit roots at a harmonic frequency (the first t-ratio, hegy_t3_*)
 Base.include(DFDet, joinpath(@__DIR__, "DFDet_vol.jl"))
+Base.include(DFDet, joinpath(@__DIR__, "DFDet_step.jl"))   # regimes at a cost linear in their number: the transform by two sweeps
 Base.include(DFDet, joinpath(@__DIR__, "DFDet_cov.jl"))
 Base.include(DFDet, joinpath(@__DIR__, "DFDet_seas.jl"))
 using .DFDet: VolPath, volpath, cadf_c0, predictive_c0, hegy_t3_cdf, hegy_t3_pdf, hegy_t3_quantile

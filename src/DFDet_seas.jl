@@ -145,7 +145,7 @@ hegy_t3_pdf(D::Determ, xs::AbstractVector, c::Union{Real,AbstractVector{<:Real}}
 """the outer contour of t3: the engine's (present rule) for the design at c with a zero start, or the volatility path"""
 function t3_path(fn::String, D::Determ, c, vol)
     if vol !== nothing
-        VM = vol_args(fn, D, c, :zero, 0.0, nothing, vol, :auto)
+        VM = vol_args(fn, D, c, :zero, 0.0, nothing, vol, :auto; dense = true)      # (the seasonal statistics keep the model of DFDet_vol.jl)
         VM === nothing || return vol_path(VM)
         c = c isa Real ? c : c[1]
     end

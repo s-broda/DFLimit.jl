@@ -1,5 +1,36 @@
 # News
 
+## Unreleased
+
+### Regimes at a cost linear in their number
+
+- **A second transform for volatility and persistence regimes** (`src/DFDet_step.jl`, the model `DFDet.StepModel`). The
+  model of 0.5.0 carries the value of the path at every regime date as a functional, so that one evaluation of the
+  transform costs the cube of the number of regimes, and its estimate of t_* takes 128 quadrature nodes per regime: a
+  first value took 1 s at 18 regimes and 37 s at 55, and ran out of memory near 110. The new model has the design's own
+  functionals only (three for a linear trend, six for a break in level and slope) and obtains their covariances from
+  two sweeps over the regimes: the linear system of the paper's section on the joint moment generating function, solved
+  backward from r = 1 and forward from r = 0 by a 2 x 2 transfer matrix per regime, with the covariance kernel as the
+  Green's function of the two solutions. One evaluation is linear in the number of regimes (2.8 ms for 1000 regimes with
+  a linear trend), and a first value with one regime per observation, 661 regimes, takes 0.4 to 0.9 s.
+- **Chosen automatically; nothing in the interface changes.** The regime calls (`dist_cdf`, `dist_pdf`, `dist_quantile`,
+  `ltratio_cdf`, `ltratio_pdf`, `ltratio_icdf`, `local_power` with the keyword `vol`) take the new model from
+  `DFDet.STEP_MIN[]` = 6 regimes on, where it was the faster one in each of six cases measured
+  (`dev/order_n_threshold.jl`: 1.4 to 2 times at 6 regimes, 15 to 22 times at 16, 100 to 160 times at 32), and the model
+  of 0.5.0 below, with its values unchanged. Least squares detrending, the statistic that detrends first, GLS
+  detrending, a zero and a stationary start, and a c that changes with the regime all take either route; the fixed
+  start under regimes is refused as before; the seasonal statistics keep the model of 0.5.0. The two routes agree to
+  1e-11 or better in the distribution function and the density (measured: 2e-14) and to 1e-8 in the quantiles at 18 and
+  55 regimes (`test/extensions/order_n.jl`). `DFDet.STEP_MIN[] = typemax(Int)` turns the new route off.
+- **A per-observation variance profile** is a path with one regime per observation,
+  `volpath((1:n-1) ./ n, abs.(e))` for residuals `e`: with the new model it costs under a second for several hundred
+  observations. Two cautions from the experiment that led to it (df-deterministics, November 2026): take the residuals
+  with the unit root imposed (the differences regressed on the differenced deterministic terms), since residuals of the
+  regression that estimates the root made the test over-reject; and an observation that a dummy fits exactly has a residual of zero, which `volpath` refuses
+  (give it its neighbour's value). A standard deviation that is merely tiny does no harm by the new route (tested down
+  to 1e-14 of the others); by the model of 0.5.0, below six regimes, a ratio of standard deviations beyond about 1e7
+  gives wrong values without a warning, as before.
+
 ## 0.5.0 (2026-11-27)
 
 ### The general engine and the automatic choice
