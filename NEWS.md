@@ -22,14 +22,23 @@
   start under regimes is refused as before; the seasonal statistics keep the model of 0.5.0. The two routes agree to
   1e-11 or better in the distribution function and the density (measured: 2e-14) and to 1e-8 in the quantiles at 18 and
   55 regimes (`test/extensions/order_n.jl`). `DFDet.STEP_MIN[] = typemax(Int)` turns the new route off.
-- **A per-observation variance profile** is a path with one regime per observation,
-  `volpath((1:n-1) ./ n, abs.(e))` for residuals `e`: with the new model it costs under a second for several hundred
-  observations. Two cautions from the experiment that led to it (df-deterministics, November 2026): take the residuals
-  with the unit root imposed (the differences regressed on the differenced deterministic terms), since residuals of the
-  regression that estimates the root made the test over-reject; and an observation that a dummy fits exactly has a residual of zero, which `volpath` refuses
-  (give it its neighbour's value). A standard deviation that is merely tiny does no harm by the new route (tested down
-  to 1e-14 of the others); by the model of 0.5.0, below six regimes, a ratio of standard deviations beyond about 1e7
-  gives wrong values without a warning, as before.
+- **`variance_profile(y, D; lags = 0, residuals = :null)`** (new, exported) estimates the variance path of a series with
+  one regime per observation and returns it as a `VolPath`, so that
+  `dist_cdf(D, [tau], 0.0; vol = variance_profile(y, D; lags = k))` is the p-value of the t-ratio when the innovation
+  variance changes in an unknown way: the limit at the estimated profile of the paper's proposition "An estimated
+  variance path". The unit root is imposed, in two steps: the differences are regressed on the differenced trend
+  functions, with the jumps of the trend functions left in, and those residuals on their own `lags` lags; the squared
+  residual of an observation that follows a jump is that of the next observation, and the first `lags + 1` take the
+  mean of the first that exist. `residuals = :level` takes the residuals of the regression with the lagged level
+  instead, which estimate the same profile but make the test reject too often (7.2% at the nominal 5% where `:null`
+  has 5.5%, in the paper's simulation); it is there so that the comparison can be reproduced. A residual that is zero
+  is refused. Reference values: the Treasury bill rate of the paper's illustration (`test/ref/tb3ms.txt`,
+  `test/extensions/profile.jl`): p-values 0.392, 0.217, 0.021 and 0.019 for the linear trend, the break in level and
+  slope, the break in the slope with the statistic that detrends first and with GLS detrending; a first p-value at its
+  681 observations takes 0.4 to 0.8 s, each further one 3 to 12 ms.
+- **A regime of negligible variance** does no harm by the new route (tested down to 1e-14 of the other standard
+  deviations); by the model of 0.5.0, below six regimes, a ratio of standard deviations beyond about 1e7 gives wrong
+  values without a warning, as before.
 
 ## 0.5.0 (2026-11-27)
 

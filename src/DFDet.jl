@@ -33,7 +33,7 @@ using StaticArrays: SMatrix, SVector, MMatrix, MVector
 export Determ, trend, perron, Prep, prep, prep_gls, Model, model, Qf, sigma, mgfparts, tparts, logMtilde, rootpath, Dval, logmgf, tstar, linepath, rootinfo,
        CPath, cpath, contour_eval, dist_cdf, dist_pdf, dist_quantile, simulate_tratio,
        coef_cdf, coef_pdf, coef_quantile, coef_cdf_gp, dist_moments, local_power, fdesign, ltrend, design_from_matrix, regmat, simulate_gls,
-       detrend_first, simulate_first,
+       detrend_first, simulate_first, variance_profile,
        XSpec, contour_eval_specs, lin_cdf, lin_pdf, lin_quantile, v_cdf, v_pdf, power_envelope, adfmax_cdf, adfmax_pdf, adfmax_quantile,
        region_prob, empty_caches!
 

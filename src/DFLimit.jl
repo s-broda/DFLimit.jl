@@ -73,8 +73,8 @@ Base.include(DFDet, joinpath(@__DIR__, "DFDet_vol.jl"))
 Base.include(DFDet, joinpath(@__DIR__, "DFDet_step.jl"))   # regimes at a cost linear in their number: the transform by two sweeps
 Base.include(DFDet, joinpath(@__DIR__, "DFDet_cov.jl"))
 Base.include(DFDet, joinpath(@__DIR__, "DFDet_seas.jl"))
-using .DFDet: VolPath, volpath, cadf_c0, predictive_c0, hegy_t3_cdf, hegy_t3_pdf, hegy_t3_quantile
-export VolPath, volpath, cadf_c0, predictive_c0, hegy_t3_cdf, hegy_t3_pdf, hegy_t3_quantile
+using .DFDet: VolPath, volpath, variance_profile, cadf_c0, predictive_c0, hegy_t3_cdf, hegy_t3_pdf, hegy_t3_quantile
+export VolPath, volpath, variance_profile, cadf_c0, predictive_c0, hegy_t3_cdf, hegy_t3_pdf, hegy_t3_quantile
 
 # one interface over the two engines and the single inversion, and the choice between the engines (autoengine)
 using SpecialFunctions: erfinv

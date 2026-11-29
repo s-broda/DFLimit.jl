@@ -345,3 +345,88 @@ function step_tstar(M::StepModel)
     end
     error("tstar: no zero of D_V of the model by two sweeps below 1e7")
 end
+
+# =====================================================================================================================
+# The variance profile estimated from a series: one regime per observation
+# =====================================================================================================================
+"""the residual of v on the columns of Z by least squares, with columns that depend on the others dropped (a pivoted QR)"""
+function profile_resid(v::Vector{Float64}, Z::Matrix{Float64})
+    size(Z, 2) == 0 && return copy(v)
+    F = qr(Z, ColumnNorm()); d = abs.(diag(F.R))
+    r = count(>(1e-10 * d[1]), d)
+    Q = Matrix(F.Q)[:, 1:r]
+    v .- Q * (transpose(Q) * v)
+end
+
+"""
+    variance_profile(y, D; lags = 0, residuals = :null) -> VolPath
+
+The variance profile of the series y = (y_1, ..., y_n) estimated with one regime per observation, for the design D: the
+path `vol` at which `dist_cdf`, `dist_pdf`, `dist_quantile`, `ltratio_cdf`, ... compute the limit of the t-ratio when
+the innovation variance changes over the sample in an unknown way (the estimator of the proposition "An estimated
+variance path" of the paper "Exact Limiting Distributions of Unit Root t-Ratios"; with the null hypothesis imposed it is
+the estimator of Cavaliere and Taylor, 2007, Remark 4.1, for trend functions that may break).  `lags` is the number of
+lagged differences of the regression of the statistic.
+
+residuals = :null (the default), the unit root imposed, in two steps:
+
+ 1. the differences Delta y_t, t = 2..n, are regressed on the differenced trend functions Delta d_t = d(t/n) -
+    d((t-1)/n), columns that vanish dropped and the jumps of d left in (a break in the level is an impulse, which fits
+    its observation); residuals u_t;
+ 2. u_t is regressed on its own `lags` lags, without other regressors, t = lags + 2..n; residuals e_t;
+ 3. the squared residual of an observation that follows a jump of d is replaced by that of the next observation, and
+    those of the first lags + 1 observations, for which step 2 has none, by the mean of the first lags + 1 it has;
+ 4. the path has the standard deviation |e_t| on the t-th of n intervals of equal length (`volpath` scales it).
+
+residuals = :level: the residuals of the one-step regression instead, Delta y_t on the trend functions d(t/n), an
+impulse for each observation that follows a jump of d, the lagged level y_{t-1} and `lags` lagged differences, t =
+lags + 2..n, with step 3 as above.  It estimates the same profile, but the test then rejects too often in samples of
+the usual size (in the paper's simulation 7.2% at the nominal 5% where :null gives 5.5%); it is there so that the
+comparison can be reproduced.
+
+The limit at the estimated profile is computed like that at a known one; with several hundred observations a first
+value takes under a second (`StepModel`).  A residual that is zero (to rounding) is refused.
+
+    V = variance_profile(y, perron(:C, 0.5); lags = 4)
+    dist_cdf(perron(:C, 0.5), [tau], 0.0; vol = V)          # the p-value of the t-ratio tau
+"""
+function variance_profile(y::AbstractVector{<:Real}, D::Determ; lags::Integer = 0, residuals::Symbol = :null)
+    residuals in (:null, :level) || throw(ArgumentError("variance_profile: residuals must be :null (the unit root imposed) or :level (the regression with the lagged level)"))
+    k = Int(lags)
+    k >= 0 || throw(ArgumentError("variance_profile: lags must not be negative"))
+    ys = Float64.(collect(y)); n = length(ys)
+    all(isfinite, ys) || throw(ArgumentError("variance_profile: the series must be finite"))
+    X = regmat(D, n); K = size(X, 2)
+    n >= 2k + K + 6 || throw(ArgumentError("variance_profile: the series has $n observations, too few for $k lags and the $K trend functions of the design"))
+    # the observations that follow a jump of d: the first t with t/n beyond the jump date
+    jo = Int[]
+    for lam in prep_cached(D, nothing).jl
+        t = floor(Int, lam * n + 1e-9) + 1
+        2 <= t <= n && push!(jo, t)
+    end
+    e2 = zeros(n)
+    if residuals === :null
+        dX = X[2:n, :] .- X[1:n-1, :]
+        sc = max(1.0, maximum(abs, X; init = 0.0))
+        dX = dX[:, [maximum(abs, view(dX, :, j)) > 1e-12 * sc for j in 1:K]]
+        u = profile_resid(diff(ys), dX)                                  # u[i] belongs to t = i + 1
+        if k == 0
+            e2[2:n] .= u .^ 2
+        else
+            Z = [u[i-j] for i in k+1:n-1, j in 1:k]
+            e2[k+2:n] .= profile_resid(u[k+1:n-1], Z) .^ 2
+        end
+    else
+        rows = k+2:n
+        Z = hcat(X[rows, :], [Float64(t == j) for t in rows, j in jo], ys[rows .- 1], [ys[t-j] - ys[t-j-1] for t in rows, j in 1:k])
+        e2[rows] .= profile_resid([ys[t] - ys[t-1] for t in rows], Z) .^ 2
+    end
+    for t in sort(jo; rev = true)                                        # (from the last, so that a jump right after another takes a valid value)
+        t >= k + 2 || continue
+        e2[t] = t < n ? e2[t+1] : e2[t-1]
+    end
+    e2[1:k+1] .= sum(view(e2, k+2:2k+2)) / (k + 1)
+    tol = 1e-24 * sum(abs2, diff(ys)) / (n - 1)                         # (a residual below 1e-12 of the size of the differences is zero)
+    all(>(tol), e2) || throw(ArgumentError("variance_profile: the residual of observation $(findfirst(<=(tol), e2)) is zero; the variance profile needs positive residuals"))
+    volpath(collect(1:n-1) ./ n, sqrt.(e2))
+end

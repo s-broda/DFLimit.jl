@@ -403,6 +403,7 @@ integrals around the roots, the rules of one evaluation, the checked computation
 | call | computes |
 |---|---|
 | `ltratio_cdf(x, cas, c; vol)`, `ltratio_pdf`, `ltratio_icdf`, `dist_cdf(D, xs, c; vol)`, `dist_pdf`, `dist_quantile` | the t-ratio when the innovation standard deviation, and with c a vector of one value per regime the local-to-unity parameter, is piecewise constant between known dates: `vol = volpath(breaks, omega)`, with `gls`, `detrend_first` and `start` as without it |
+| `variance_profile(y, D; lags, residuals = :null)` | the variance path estimated from the series y for the design D, one regime per observation, as a `VolPath`: the squared residuals of the differences on the differenced trend functions and then on their own `lags` lags (the unit root imposed; `residuals = :level`: those of the regression with the lagged level), the estimator of the paper's proposition on an estimated variance path. `dist_cdf(D, [tau], 0.0; vol = variance_profile(y, D; lags))` is the p-value of the t-ratio tau when the variance changes in an unknown way |
 | the same functions with `rho` and `c0`; `cadf_c0(c, rho, R)`, `predictive_c0(c, rho, b)` | rho tau_{c0} + sqrt(1 - rho^2) Z (Z standard normal and independent): the limit of the covariate-augmented t-ratio of Hansen (1995) and of the t-ratio of the slope in a predictive regression with a regressor local to unity |
 | `hegy_t3_cdf(D, xs, c; c0, vol)`, `hegy_t3_pdf`, `hegy_t3_quantile` | the first t-ratio, of Dickey-Fuller shape, of the regression of Hylleberg, Engle, Granger and Yoo at a harmonic frequency (a pair of complex unit roots) |
 
@@ -413,8 +414,8 @@ statistic that detrends first (`detrend_first`); for a fixed start under regimes
 with a diagonal tilt at the regime boundaries, so the outer contour, the inner integrals and the rules are the engine's.
 From six regimes on (`DFDet.STEP_MIN`) the same transform is computed by two sweeps over the regimes, with the design's
 own functionals only (`DFDet.StepModel`): its cost is linear in the number of regimes, so that a path with one regime per
-observation, `volpath((1:n-1) ./ n, abs.(e))`, is practical (a first value at 661 regimes in 0.4 to 0.9 s, further
-values in milliseconds); the two computations agree to 1e-11 or better. With rho the default computation is the inversion on two lines with the normal component in the kernel
+observation, as `variance_profile` builds it from a series, is practical (a first value at 681 regimes in 0.4 to 0.8 s,
+further values in milliseconds); the two computations agree to 1e-11 or better. With rho the default computation is the inversion on two lines with the normal component in the kernel
 (`method = :lines`), the normal average of the t-ratio's distribution function (`method = :mixture`) near |rho| = 1, with a
 fixed start and above the unit root; rho = 1 is the t-ratio itself, a negative rho its reflection. The extensions take the
 general engine whatever the rule `autoengine` (`engine = :classical` refuses them), except `rho = -1` for a classical
