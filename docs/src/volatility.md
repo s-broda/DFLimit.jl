@@ -73,6 +73,7 @@ with the statistic that detrends first the limit is derived for a zero start, an
 | call | computes |
 |---|---|
 | `volpath(breaks, omega)` | the regimes: break dates in (0, 1), the standard deviations (any positive scale) |
+| `variance_profile(y, D; lags, residuals = :null)` | the variance path estimated from the series y for the design D, one regime per observation ([An estimated variance path](@ref)) |
 | `dist_cdf(D, xs, c; vol)`, `dist_pdf`, `dist_quantile(D, p, c; vol)` | the t-ratio of any design D under the regimes |
 | the same with `gls = cbar` | GLS detrending at 1 + cbar/n |
 | the same with `detrend_first(D)` | the statistic that detrends first |
@@ -93,6 +94,37 @@ builds the model of a design under the regimes (and takes `v0`, the variance of 
 one), `vol_dval(VM, s, t)` is the determinant, `vol_qf(VM, s, t)` the exponent of the fixed start, `vol_roots(VM, t)` the
 roots in s at a real t, `tstar(VM, 0)` the first zero of D(0, .), and `vol_path(VM)` the outer contour with the roots
 continued along it.
+
+## An estimated variance path
+
+When the dates and the standard deviations are not known, the path is estimated from the series and the limit computed at
+the estimate: the paper's proposition on an estimated variance path, by which the p-value is uniformly distributed in the
+limit at the unit root. `variance_profile(y, D; lags)` returns the estimate as a `VolPath` with one regime per
+observation, for the design D of the regression and its number of lagged differences:
+
+```julia
+V = variance_profile(y, D; lags = k)
+p = dist_cdf(D, [tau], 0.0; vol = V)[1]            # the p-value of the t-ratio tau
+cv = dist_quantile(D, 0.05, 0.0; vol = V)          # the 5% critical value at the estimated path
+```
+
+The unit root is imposed, in two steps. The differences of the series are regressed on the differenced trend functions,
+with the jumps of the trend functions left in, so that a break in the level is fitted by its own observation, and the
+residuals of that regression on their own `lags` lags. The squared residual of an observation that follows a jump is
+replaced by that of the next observation, and the first `lags + 1` observations, which have no residual, take the mean
+of the first that exist. The path has the standard deviation of each residual on its own interval of length 1/n.
+`residuals = :level` takes the residuals of the regression with the lagged level instead; they estimate the same path,
+but the test then rejects too often in samples of the usual size, and the option is there so that the comparison of the
+paper can be reproduced. A residual that is zero to rounding raises an `ArgumentError`.
+
+With several hundred regimes the transform of the section above would cost the cube of their number. From six regimes on
+(`DFLimit.DFDet.STEP_MIN[]`) the regime calls therefore compute it by two sweeps over the regimes, the backward and the
+forward solution of the paper's differential equation carried from one regime to the next by a 2 x 2 matrix, with the
+functionals of the design alone (`DFLimit.DFDet.StepModel`). The cost is linear in the number of regimes, nothing in
+the calls changes, and the two computations agree to 1e-11 or better where both are practical. With the 681 monthly
+observations of the paper's illustration a first p-value takes 0.4 to 0.8 seconds and each further one 3 to 12
+milliseconds (four threads, November 2026). `gls`, `detrend_first` and `start = :stationary` are taken as with known
+regimes; the seasonal t-ratio keeps the first computation.
 
 ## Examples
 

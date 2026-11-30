@@ -104,6 +104,7 @@ regression](@ref)) and the first t-ratio of a pair of complex unit roots ([Seaso
 ```@docs
 volpath
 VolPath
+variance_profile
 cadf_c0
 predictive_c0
 hegy_t3_cdf
