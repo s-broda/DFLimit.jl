@@ -38,8 +38,8 @@ Phi(x) = DD.normcdf_(x)
         for D in (trend(-1), trend(0), perron(:A, 0.3)), c in (0.0, -10.0)
             @test dist_cdf(D, xs, c; rho = 1.0) == dist_cdf(D, xs, c)
             @test dist_pdf(D, xs, c; rho = 1) == dist_pdf(D, xs, c)
-            @test dist_cdf(D, xs, c; rho = -1.0) == 1 .- dist_cdf(D, -xs, c)
-            @test dist_pdf(D, xs, c; rho = -1.0) == dist_pdf(D, -xs, c)
+            @test dist_cdf(D, xs, c; rho = -1.0) == 1 .- DFLimit.DFDet.dist_cdf_old(D, -xs, c)   # (rho != 1 is the old general engine)
+            @test dist_pdf(D, xs, c; rho = -1.0) == DFLimit.DFDet.dist_pdf_old(D, -xs, c)
             @test dist_cdf(D, xs, c; rho = 0.0) == Phi.(xs)
         end
         @test dist_quantile(trend(0), 0.05, 0.0; rho = 1.0) == dist_quantile(trend(0), 0.05, 0.0)
@@ -51,8 +51,8 @@ Phi(x) = DD.normcdf_(x)
         @test abs(dist_quantile(trend(0), 0.95, -5.0; rho = -0.7, c0 = 3.0) + dist_quantile(trend(0), 0.05, -5.0; rho = 0.7, c0 = 3.0, x0 = -2.0)) < 1e-8
         # close to rho = 1 the lines approach the t-ratio's distribution function at the rate 1 - rho^2
         F1 = dist_cdf(trend(1), xs, 0.0)
-        d1 = maximum(abs, dist_cdf(trend(1), xs; rho = sqrt(0.99), method = :lines) .- F1)
-        d2 = maximum(abs, dist_cdf(trend(1), xs; rho = sqrt(0.999), method = :lines) .- F1)
+        d1 = maximum(abs, DFLimit.DFDet.dist_cdf_old(trend(1), xs; rho = sqrt(0.99), method = :lines) .- F1)
+        d2 = maximum(abs, DFLimit.DFDet.dist_cdf_old(trend(1), xs; rho = sqrt(0.999), method = :lines) .- F1)
         @test d2 < 2e-3 && 5 < d1 / d2 < 20
     end
     @testset "the two computations agree" begin
@@ -76,7 +76,7 @@ Phi(x) = DD.normcdf_(x)
             @test maximum(abs, fl .- fm) < 1e-9
         end
         # the public functions take the two routes
-        @test dist_cdf(trend(0), xs; rho = sqrt(0.6), method = :lines) == DD.cov_both(trend(0), xs, 0.0, sqrt(0.6), 0.0, :zero, 0.0, :lines)[1]
+        @test DFLimit.DFDet.dist_cdf_old(trend(0), xs; rho = sqrt(0.6), method = :lines) == DD.cov_both(trend(0), xs, 0.0, sqrt(0.6), 0.0, :zero, 0.0, :lines)[1]
         @test dist_pdf(trend(0), xs; rho = sqrt(0.6)) == DD.cov_both(trend(0), xs, 0.0, sqrt(0.6), 0.0, :zero, 0.0, :lines)[2]
         @test dist_cdf(trend(0), xs; rho = sqrt(0.995)) == DD.cov_both(trend(0), xs, 0.0, sqrt(0.995), 0.0, :zero, 0.0, :mixture)[1]
     end
@@ -136,19 +136,19 @@ Phi(x) = DD.normcdf_(x)
         @test occursin("rho must lie in [-1, 1]", errmsg(() -> dist_cdf(trend(0), x, -5.0; rho = NaN)))
         @test occursin("GLS detrending", errmsg(() -> dist_cdf(trend(1), x, -5.0; rho = 0.5, gls = -13.5)))
         @test occursin("detrend_first", errmsg(() -> dist_cdf(detrend_first(trend(1)), x, -5.0; rho = 0.5)))
-        @test occursin("method must be :auto, :lines", errmsg(() -> dist_cdf(trend(0), x, -5.0; rho = 0.5, method = :paths)))
-        @test occursin("needs a zero or a stationary start", errmsg(() -> dist_cdf(trend(0), x, -5.0; rho = 0.5, start = :fixed, gamma0 = 1.0, method = :lines)))
-        @test occursin("below and at the unit root", errmsg(() -> dist_cdf(trend(0), x, 2.0; rho = 0.5, method = :lines)))
+        @test occursin("method must be :auto, :lines", errmsg(() -> DFLimit.DFDet.dist_cdf_old(trend(0), x, -5.0; rho = 0.5, method = :paths)))
+        @test occursin("needs a zero or a stationary start", errmsg(() -> DFLimit.DFDet.dist_cdf_old(trend(0), x, -5.0; rho = 0.5, start = :fixed, gamma0 = 1.0, method = :lines)))
+        @test occursin("below and at the unit root", errmsg(() -> DFLimit.DFDet.dist_cdf_old(trend(0), x, 2.0; rho = 0.5, method = :lines)))
         @test occursin("do not apply", errmsg(() -> dist_cdf(trend(0), x, -5.0; rho = 0.5, n = 32)))
-        @test occursin("do not apply", errmsg(() -> dist_cdf(trend(0), x, -5.0; rho = 0.5, hfac = 0.5)))
-        @test occursin("engine = :classical", errmsg(() -> ltratio_cdf(x, "DU", 0; rho = 0.5, engine = :classical)))
+        @test occursin("do not apply", errmsg(() -> DFLimit.DFDet.dist_cdf_old(trend(0), x, -5.0; rho = 0.5, hfac = 0.5)))
+        @test occursin("engine = :classical", errmsg(() -> DFLimit.DFExact.ltratio_dist_old(2, x, "DU", 0; rho = 0.5, engine = :classical)))
         @test occursin("p must lie in (0, 1)", errmsg(() -> dist_quantile(trend(0), 1.5, 0.0; rho = 0.5)))
     end
     @testset "type stability" begin
         CP = DD.cpath_cached(DD.startmodel(trend(0), 0.0, :zero, 0.0), 0.0)
         @inferred DD.lines_both(CP, [-2.0, 1.0], 0.7, 0.0)
         @inferred dist_cdf(trend(0), [-2.0], 0.0; rho = 0.7)
-        @inferred dist_pdf(trend(0), [-2.0], 0.0; rho = 0.7, method = :mixture)
+        @inferred DFLimit.DFDet.dist_pdf_old(trend(0), [-2.0], 0.0; rho = 0.7, method = :mixture)
         @inferred dist_quantile(trend(0), 0.05, 0.0; rho = 0.7)
     end
 end

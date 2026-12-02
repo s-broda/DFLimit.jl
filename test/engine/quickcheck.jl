@@ -77,7 +77,7 @@ wts = maximum(abs(D.tstar(1, c) - D.dksmax(c)) / D.dksmax(c) for c in (-9.5, -20
 check(wts < 1e-12 && abs(D.tstar(1, -9.5) - 49.18660310687472) < 1e-9, @sprintf("t_* of case DK at c = -9.5, -20, -30 vs dksmax: %.1e", wts))
 # the GLS-detrended trend case (model 4, case DG): at c = 0, P(tau <= 0) = P{V(1)^2 <= 1} with Var V(1) = 0.2 (1 - lam)^2 in
 # closed form; node doubling and the contour at the 5% point
-lamg = D.lam_gls(D.CBAR_GLS); F0g = D.ltratio_cdf(0.0, "DG", 0.0); F0c = erf(1 / sqrt(0.4 * (1 - lamg)^2))
+lamg = D.lam_gls(D.CBAR_GLS); F0g = DFLimit.DFExact.ltratio_dist_old(2, 0.0, "DG", 0.0); F0c = erf(1 / sqrt(0.4 * (1 - lamg)^2))
 Fg = D.cdf(-2.8456, 4; c = -5.0); D.NODEFAC[] = 2; Fg2 = D.cdf(-2.8456, 4; c = -5.0); D.NODEFAC[] = 1; Fg3 = D.cdf(-2.8456, 4; c = -5.0, tau = 0.5)
 check(abs(F0g - F0c) < 1e-12 && abs(Fg - Fg2) < 1e-11 && abs(Fg - Fg3) < 1e-11, @sprintf("case DG (GLS, trend): P(tau <= 0) at c = 0 vs the closed form %.1e; doubling %.1e, contour %.1e", abs(F0g - F0c), abs(Fg - Fg2), abs(Fg - Fg3)))
 
@@ -117,41 +117,41 @@ end
 # 11. the double integral (the conditional integral representation; the only route for a fixed start in cases DU, DT): against the
 #     single integral with a zero start (DU, c = 2, c0 = 1) and a stationary start (SU, c = -5), the closed form of
 #     P[J(1)^2 <= 1 + g0^2] in case DK with a fixed start, and the MATLAB programs' value for DU, c = -5, g0 = 1.5, x = -2
-Fd = ltratio_cdf([-0.5, 1.3], "DU", 2; c0 = 1, method = :double); Fs = ltratio_cdf([-0.5, 1.3], "DU", 2; c0 = 1)
+Fd = DFLimit.DFExact.ltratio_dist_old(2, [-0.5, 1.3], "DU", 2; c0 = 1, method = :double); Fs = DFLimit.DFExact.ltratio_dist_old(2, [-0.5, 1.3], "DU", 2; c0 = 1)
 check(maximum(abs.(Fd .- Fs)) < 1e-11, @sprintf("double vs single integral, DU c = 2 c0 = 1: %.1e", maximum(abs.(Fd .- Fs))))
-Fd = ltratio_cdf(-2.0, "SU", -5; method = :double); Fs = ltratio_cdf(-2.0, "SU", -5)
+Fd = DFLimit.DFExact.ltratio_dist_old(2, -2.0, "SU", -5; method = :double); Fs = DFLimit.DFExact.ltratio_dist_old(2, -2.0, "SU", -5)
 check(abs(Fd - Fs) < 1e-11, @sprintf("double vs single integral, SU c = -5: %.1e", abs(Fd - Fs)))
 let c = -5.0, g0 = 1.5, v = (exp(-10) - 1) / (-10), m = 1.5 * exp(-5), r = sqrt(1 + 1.5^2)
     Fex = (erf((r - m) / sqrt(2v)) + erf((r + m) / sqrt(2v))) / 2
-    Fg = ltratio_cdf(0.0, "DK", c; g0)
+    Fg = DFLimit.DFExact.ltratio_dist_old(2, 0.0, "DK", c; g0)
     check(abs(Fg - Fex) < 1e-11, @sprintf("DK c = -5 g0 = 1.5: F(0) = %.15f vs the closed form (%.1e)", Fg, abs(Fg - Fex)))
 end
-Fg = ltratio_cdf(-2.0, "DU", -5; g0 = 1.5)
+Fg = DFLimit.DFExact.ltratio_dist_old(2, -2.0, "DU", -5; g0 = 1.5)
 check(abs(Fg - 0.864977240077167) < 1e-11, @sprintf("DU c = -5 g0 = 1.5: F(-2) = %.15f vs the MATLAB programs (%.1e)", Fg, abs(Fg - 0.864977240077167)))
 
 # 12. the user-level interface: the 5% critical value of tau_mu, non-finite x, invalid arguments
-q05 = ltratio_icdf(0.05, "DU")
-check(abs(q05 + 2.86156886) < 1e-7, @sprintf("ltratio_icdf(0.05, \"DU\") = %.8f", q05))
-Fx = ltratio_cdf([-Inf, 0.0, Inf, NaN], "DK", -5)
+q05 = DFLimit.DFExact.ltratio_icdf_old(0.05, "DU")
+check(abs(q05 + 2.86156886) < 1e-7, @sprintf("DFLimit.DFExact.ltratio_icdf_old(0.05, \"DU\") = %.8f", q05))
+Fx = DFLimit.DFExact.ltratio_dist_old(2, [-Inf, 0.0, Inf, NaN], "DK", -5)
 check(Fx[1] == 0 && Fx[3] == 1 && isnan(Fx[4]) && abs(Fx[2] - erf(1 / sqrt(2 * (exp(-10) - 1) / (-10)))) < 1e-12, "ltratio_cdf: non-finite x, and F(0) of DK at c = -5 in closed form")
-check(try; ltratio_cdf(-2.0, "SU", 1); false; catch e; e isa ArgumentError; end, "ltratio_cdf rejects a stationary start with c > 0")
+check(try; DFLimit.DFExact.ltratio_dist_old(2, -2.0, "SU", 1); false; catch e; e isa ArgumentError; end, "ltratio_cdf rejects a stationary start with c > 0")
 
 # 13. the tails with c0 != 0 (Raymond Kan, November 2026): the far roots of X(v) are kept, so the single integral does not
 # fail there, and with method = :auto the values below 1e-3 come from the double integral (the single integral's error is
 # absolute); a negative computed density is returned as zero
-fe = try; ltratio_pdf([9.0, 3.0], "SU", -1.2; c0 = -1.2, method = :single); ltratio_pdf(-9.0, "SU", -1.2; c0 = 1.2, method = :single); ltratio_pdf(3.0, "SU", -1.2; c0 = -0.05, method = :single); true; catch; false; end
+fe = try; DFLimit.DFExact.ltratio_dist_old(1, [9.0, 3.0], "SU", -1.2; c0 = -1.2, method = :single); DFLimit.DFExact.ltratio_dist_old(1, -9.0, "SU", -1.2; c0 = 1.2, method = :single); DFLimit.DFExact.ltratio_dist_old(1, 3.0, "SU", -1.2; c0 = -0.05, method = :single); true; catch; false; end
 check(fe, "no error at the far roots of X(v): SU c = -1.2, c0 = -1.2, 1.2, -0.05")
-fs = ltratio_pdf(3.0, "SU", -1.2; c0 = -0.05, method = :single); fd = ltratio_pdf(3.0, "SU", -1.2; c0 = -0.05, method = :double)
+fs = DFLimit.DFExact.ltratio_dist_old(1, 3.0, "SU", -1.2; c0 = -0.05, method = :single); fd = DFLimit.DFExact.ltratio_dist_old(1, 3.0, "SU", -1.2; c0 = -0.05, method = :double)
 check(abs(fs / fd - 1) < 1e-10, @sprintf("SU c = -1.2 c0 = -0.05, x = 3: single (far root kept) vs double, f = %.6e (%.1e relative)", fd, abs(fs / fd - 1)))
-fa = ltratio_pdf(-9.0, "SU", -1.2; c0 = 1.2); fd = ltratio_pdf(-9.0, "SU", -1.2; c0 = 1.2, method = :double)
+fa = DFLimit.DFExact.ltratio_dist_old(1, -9.0, "SU", -1.2; c0 = 1.2); fd = DFLimit.DFExact.ltratio_dist_old(1, -9.0, "SU", -1.2; c0 = 1.2, method = :double)
 check(fa == fd && fa > 0, @sprintf("SU c = -1.2 c0 = 1.2, x = -9: the automatic method takes the double integral in the tail, f = %.3e", fa))
-check(all(ltratio_pdf([8.5, 9.0, 12.0], "SU", -1.2; c0 = -1.2, method = :single) .>= 0), "a negative computed density is returned as zero")
+check(all(DFLimit.DFExact.ltratio_dist_old(1, [8.5, 9.0, 12.0], "SU", -1.2; c0 = -1.2, method = :single) .>= 0), "a negative computed density is returned as zero")
 
 # 14. the conditional integral in case T on the explosive side (November 2026): for c between 2.04 and 2.38 the step grid
 # of the conditional moments has points at which the conditional variance is not positive; they are skipped (as in the
 # C engine), where the square root used to throw
-fs = ltratio_cdf([-3.0, -1.0], "DT", 2.3; c0 = 2.3, method = :single)
-fd = try; ltratio_cdf([-3.0, -1.0], "DT", 2.3; c0 = 2.3, method = :double); catch; [NaN, NaN]; end
+fs = DFLimit.DFExact.ltratio_dist_old(2, [-3.0, -1.0], "DT", 2.3; c0 = 2.3, method = :single)
+fd = try; DFLimit.DFExact.ltratio_dist_old(2, [-3.0, -1.0], "DT", 2.3; c0 = 2.3, method = :double); catch; [NaN, NaN]; end
 check(maximum(abs.(fd .- fs)) < 1e-10, @sprintf("DT c = c0 = 2.3: double vs single, F = %.10f, %.10f (%.1e)", fd[1], fd[2], maximum(abs.(fd .- fs))))
 
 # 15. far from the unit root (November 2026): a few of the regression points of largec_ref.txt (all of them in
@@ -164,16 +164,16 @@ let LR = [split(l) for l in readlines(joinpath(@__DIR__, "largec_ref.txt"))], w 
         p[1] == "val" || continue
         cas = String(p[2]); c, c0, z, x, F, f = parse.(Float64, p[3:8])
         (cas, c, c0, z) in sub || continue
-        w = max(w, abs(ltratio_cdf(x, cas, c; c0, method = :single) - F), abs(ltratio_pdf(x, cas, c; c0, method = :single) - f))
-        wa = max(wa, abs(ltratio_cdf(x, cas, c; c0) - F), abs(ltratio_pdf(x, cas, c; c0) - f))
+        w = max(w, abs(DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; c0, method = :single) - F), abs(DFLimit.DFExact.ltratio_dist_old(1, x, cas, c; c0, method = :single) - f))
+        wa = max(wa, abs(DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; c0) - F), abs(DFLimit.DFExact.ltratio_dist_old(1, x, cas, c; c0) - f))
     end
     for p in LR
         if p[1] == "mom" && p[2] in ("DU", "SU") && p[4] == "0"
             c = parse(Float64, p[3]); mr = parse.(Float64, p[5:8])
             wm = max(wm, maximum(abs.(ltratio_mom(4, String(p[2]), c; method = :engine) .- mr) ./ abs.(mr)))
         elseif p[1] == "icdf" && p[2] == "DU" && p[5] == "0.05"
-            c = parse(Float64, p[3]); q = ltratio_icdf(0.05, "DU", c)
-            wq = max(wq, abs(q - parse(Float64, p[6])), abs(ltratio_cdf(q, "DU", c) - 0.05))
+            c = parse(Float64, p[3]); q = DFLimit.DFExact.ltratio_icdf_old(0.05, "DU", c)
+            wq = max(wq, abs(q - parse(Float64, p[6])), abs(DFLimit.DFExact.ltratio_dist_old(2, q, "DU", c) - 0.05))
         end
     end
     check(w < 1e-11 && wa < 1e-10, @sprintf("c = -100, -480: seven points of largec_ref.txt, single %.1e, auto %.1e", w, wa))
@@ -190,13 +190,13 @@ end
 # (task 8) the l-rule of P[R <= 1/2] in case DU: a narrow peak of the Gaussian of X2 near the edge scale got too few nodes,
 # an error of F that did not depend on x (3e-7 at c = -60, g0 = 1.5): F far in the lower tail is 0; the region of a fixed
 # start: an error outside it in each case, a value inside (DT against c/test/fixed_ref.txt)
-let Fu = ltratio_cdf(-9.0806812422194216, "DU", -18; g0 = 1.5, method = :single), Fk = ltratio_cdf(-0.24428, "DK", 0; g0 = 2), Fkd = ltratio_cdf(-0.24428, "DK", 0; g0 = 2, method = :double),
-    Fl = ltratio_cdf(-9.836211826068519 - 12 * 0.51109, "DU", -60; g0 = 1.5, method = :single), Ft = ltratio_cdf(-3.0, "DT", -5; g0 = 2)
+let Fu = DFLimit.DFExact.ltratio_dist_old(2, -9.0806812422194216, "DU", -18; g0 = 1.5, method = :single), Fk = DFLimit.DFExact.ltratio_dist_old(2, -0.24428, "DK", 0; g0 = 2), Fkd = DFLimit.DFExact.ltratio_dist_old(2, -0.24428, "DK", 0; g0 = 2, method = :double),
+    Fl = DFLimit.DFExact.ltratio_dist_old(2, -9.836211826068519 - 12 * 0.51109, "DU", -60; g0 = 1.5, method = :single), Ft = DFLimit.DFExact.ltratio_dist_old(2, -3.0, "DT", -5; g0 = 2)
     check(isfinite(Fu) && abs(Fl) < 1e-11, @sprintf("DU c = -60 g0 = 1.5: F(mean - 12 sd) = %.1e (the l-rule of ncP)", Fl))
     check(abs(Fk - Fkd) < 1e-13, @sprintf("DK c = 0 g0 = 2: F(-0.24428) = %.15f, line vs conditional integral %.1e", Fk, abs(Fk - Fkd)))
     check(abs(Ft - 0.2889970388707237) < 2e-10, @sprintf("DT c = -5 g0 = 2: F(-3) = %.15f", Ft))     # (the thinner rule of one evaluation: 1.3e-11)
     msg(f) = (try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other"; end)
-    ms = (msg(() -> ltratio_cdf(-2.0, "DK", 0; g0 = 2.5)), msg(() -> ltratio_pdf(-2.0, "DU", -10; g0 = 2)), msg(() -> ltratio_cdf(-9.0, "DT", -110; g0 = 0.5)), msg(() -> ltratio_mom(2, "DU", 3; g0 = 1)))
+    ms = (msg(() -> DFLimit.DFExact.ltratio_dist_old(2, -2.0, "DK", 0; g0 = 2.5)), msg(() -> DFLimit.DFExact.ltratio_dist_old(1, -2.0, "DU", -10; g0 = 2)), msg(() -> DFLimit.DFExact.ltratio_dist_old(2, -9.0, "DT", -110; g0 = 0.5)), msg(() -> ltratio_mom(2, "DU", 3; g0 = 1)))
     check(all(==(D.FIXED_MSG), ms), "outside the region of a fixed start: the error \"" * D.FIXED_MSG * "\"")
 end
 
@@ -208,8 +208,8 @@ end
 # conditional integral's is stable to 1e-13; at x = -2 itself both are good to about 1e-6 only)
 let wF = 0.0, wf = 0.0, fin = true
     for cas in ("DK", "DU", "DT", "SK", "SU", "ST"), x in (-2.0, -2.0 + 1e-9, -2.000001, -1.999)
-        Fa = ltratio_cdf(x, cas, -2.5; c0 = 2); fa = ltratio_pdf(x, cas, -2.5; c0 = 2)
-        Fs = ltratio_cdf(x, cas, -2.5; c0 = 2, method = :single); fs = ltratio_pdf(x, cas, -2.5; c0 = 2, method = :single)
+        Fa = DFLimit.DFExact.ltratio_dist_old(2, x, cas, -2.5; c0 = 2); fa = DFLimit.DFExact.ltratio_dist_old(1, x, cas, -2.5; c0 = 2)
+        Fs = DFLimit.DFExact.ltratio_dist_old(2, x, cas, -2.5; c0 = 2, method = :single); fs = DFLimit.DFExact.ltratio_dist_old(1, x, cas, -2.5; c0 = 2, method = :single)
         dkinf = cas == "DK" && x == -2.0
         fin &= isfinite(Fa) && (dkinf ? fa == Inf : isfinite(fa))
         wF = max(wF, abs(Fa - Fs)); dkinf || (wf = max(wf, abs(fa - fs) / fs))
@@ -221,9 +221,9 @@ end
 # fail at -600, the line integral from -650), with the same message as the C engine and the MATLAB programs; case DG far
 # from the unit root (c = -480, at the median: stable to 2e-12 under node doubling, the adaptive rules and a second line)
 let msg(f) = (try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprint(showerror, e); end)
-    ms = (msg(() -> ltratio_cdf(-20.0, "DU", -551)), msg(() -> ltratio_pdf(-20.0, "SK", -700)), msg(() -> ltratio_mom(2, "DT", -551)), msg(() -> ltratio_icdf(0.05, "DG", -551)))
-    check(all(==(D.CMIN_MSG), ms) && msg(() -> ltratio_cdf(-17.0, "DU", -550)) == "", "c below -550: the error \"" * D.CMIN_MSG * "\"")
-    Fg = ltratio_cdf(-15.446799628855823, "DG", -480); fg = ltratio_pdf(-15.446799628855823, "DG", -480)
+    ms = (msg(() -> DFLimit.DFExact.ltratio_dist_old(2, -20.0, "DU", -551)), msg(() -> DFLimit.DFExact.ltratio_dist_old(1, -20.0, "SK", -700)), msg(() -> ltratio_mom(2, "DT", -551)), msg(() -> DFLimit.DFExact.ltratio_icdf_old(0.05, "DG", -551)))
+    check(all(==(D.CMIN_MSG), ms) && msg(() -> DFLimit.DFExact.ltratio_dist_old(2, -17.0, "DU", -550)) == "", "c below -550: the error \"" * D.CMIN_MSG * "\"")
+    Fg = DFLimit.DFExact.ltratio_dist_old(2, -15.446799628855823, "DG", -480); fg = DFLimit.DFExact.ltratio_dist_old(1, -15.446799628855823, "DG", -480)
     check(abs(Fg - 0.49999999999999922) < 1e-11 && abs(fg - 0.77592587896902709) < 1e-11, @sprintf("case DG c = -480: F(median) = %.15f, f = %.15f", Fg, fg))
 end
 
@@ -233,15 +233,15 @@ end
 # case SK at tau < 1 (c = -0.1: it was 0.059632, off by 1.2e-4 at every x) and the lower end of the double integral with a
 # stationary start (the coefficient statistic of case SK at c = -0.001: it was 6e-6 for 0.0010438)
 let msg(f) = (try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprint(showerror, e); end)
-    ms = (msg(() -> ltratio_cdf(-1.94087, "SK", -9e-5)), msg(() -> ltratio_pdf(-2.0, "SU", -9e-5)), msg(() -> ltratio_mom(2, "ST", -9e-5)),
-          msg(() -> ltratio_icdf(0.05, "SK", -9e-5)), msg(() -> coef_cdf(-8.039, "SK", -9e-5)), msg(() -> adfmax_cdf(-2.4, "SU", -9e-5)),
-          msg(() -> ltratio_cdf(-2.0, "SU", 1)), msg(() -> D.tr_limdist([-1.0], 1, -9e-5; start = :stationary)))
+    ms = (msg(() -> DFLimit.DFExact.ltratio_dist_old(2, -1.94087, "SK", -9e-5)), msg(() -> DFLimit.DFExact.ltratio_dist_old(1, -2.0, "SU", -9e-5)), msg(() -> ltratio_mom(2, "ST", -9e-5)),
+          msg(() -> DFLimit.DFExact.ltratio_icdf_old(0.05, "SK", -9e-5)), msg(() -> coef_cdf(-8.039, "SK", -9e-5)), msg(() -> adfmax_cdf(-2.4, "SU", -9e-5)),
+          msg(() -> DFLimit.DFExact.ltratio_dist_old(2, -2.0, "SU", 1)), msg(() -> D.tr_limdist([-1.0], 1, -9e-5; start = :stationary)))
     check(all(==(D.STAT_MSG), ms), "stationary start, c > -1e-4 (and c > 0): the error \"" * D.STAT_MSG * "\"")
     k = 1e-4 / sqrt(-expm1(-2e-4)); F0 = 0.5 + D.quadgk(w -> besselk(0, w), 0.0, k / 1e6, k; rtol = 1e-14)[1] / pi
-    Fa = ltratio_cdf([0.0, -1.94087], "SK", -1e-4); Fc = coef_cdf(-8.039, "SK", -1e-4); Fm = adfmax_cdf(-2.43542, "SU", -1e-4); Ft = ltratio_cdf(-3.41045, "ST", -1e-4)
+    Fa = DFLimit.DFExact.ltratio_dist_old(2, [0.0, -1.94087], "SK", -1e-4); Fc = coef_cdf(-8.039, "SK", -1e-4); Fm = adfmax_cdf(-2.43542, "SU", -1e-4); Ft = DFLimit.DFExact.ltratio_dist_old(2, -3.41045, "ST", -1e-4)
     check(abs(Fa[1] - F0) < 1e-12 && abs(Fa[2] - 0.028490044498374834) < 1e-11 && abs(Fc - 0.00032997244558452543) < 1e-12 && abs(Fm - 0.050000718603976146) < 1e-11 && abs(Ft - 0.050000474221289615) < 1e-11,
           @sprintf("c = -1e-4: SK F(0) = %.14f (exact %.14f), F(-1.94087) = %.12f, coef F(-8.039) = %.12e; SU ADFmax %.12f; ST F(-3.41045) %.12f", Fa[1], F0, Fa[2], Fc, Fm, Ft))
-    F1 = ltratio_cdf(-1.94087, "SK", -0.1); F2 = ltratio_cdf(-1.94087, "SK", -0.1; method = :double); Fc3 = coef_cdf(-8.039, "SK", -0.001)
+    F1 = DFLimit.DFExact.ltratio_dist_old(2, -1.94087, "SK", -0.1); F2 = DFLimit.DFExact.ltratio_dist_old(2, -1.94087, "SK", -0.1; method = :double); Fc3 = coef_cdf(-8.039, "SK", -0.001)
     check(abs(F1 - 0.059510986573375835) < 1e-11 && abs(F1 - F2) < 1e-11 && abs(Fc3 - 0.0010438037922007037) < 1e-12,
           @sprintf("case SK: F(-1.94087) at c = -0.1 %.12f (double %.1e), coef F(-8.039) at c = -0.001 %.12e", F1, abs(F1 - F2), Fc3))
 end
@@ -261,7 +261,7 @@ let t = time()
     check(abs(Fc - 0.1938495145682877) < 1e-10 && abs(qc + 14.093590831267115) < 1e-7, @sprintf("coef_cdf(-14, \"DU\", -5) = %.12f, coef_icdf(0.05, \"DU\") = %.9f", Fc, qc))
     Pl = ltratio_region((type = "line", a = -3.5, b = -0.2639), "DK", 0); Pg = ltratio_lincdf(-0.2639, -3.5, "DK", 0)
     Pw = ltratio_region((type = "wap", k = 3.6658, omega = 10), "DK", -10)
-    Pp = ltratio_region((type = "parabola", x = -1.94087), "DK", -7); Pt = ltratio_cdf(-1.94087, "DK", -7; method = :single)
+    Pp = ltratio_region((type = "parabola", x = -1.94087), "DK", -7); Pt = DFLimit.DFExact.ltratio_dist_old(2, -1.94087, "DK", -7; method = :single)
     check(abs(Pl - 0.049996781931320872) < 1e-12 && abs(Pg - 0.049996781931325174) < 1e-12 && abs(Pw - 0.75806440265373276) < 1e-12 && abs(Pp - Pt) < 1e-11,
           @sprintf("ltratio_region (line, wap, parabola vs ltratio_cdf %.1e) and ltratio_lincdf: %.15f %.15f %.15f", abs(Pp - Pt), Pl, Pg, Pw))
     Ek = power_envelope([-7.0, 0.0]; engine = :classical); Eg = power_envelope(-13.5, "DG"; engine = :classical)   # (this engine's)
@@ -291,16 +291,16 @@ let t = time(), msg(f) = (try; f(); ""; catch e; e isa ArgumentError ? e.msg : "
     # 29 points within 5e-13)
     check(wv < 6e-11 && ws == 0, @sprintf("contour integral, verified: %d stored points (c/test/contour_ref.txt), worst |dF|, |df| %.1e, flagged %d", length(CR), wv, ws))
     check(w1 < 5e-9, @sprintf("contour integral, one evaluation (the default): worst |dF|, |df| against the stored values %.1e (5e-9 at the corner (c g0)^2/2 = 7200)", w1))
-    Fa = ltratio_cdf(-2.0, "DU", -5; g0 = 1.5); Fk = ltratio_cdf(-2.0, "DU", -5; g0 = 1.5, method = :contour)
-    Fs = ltratio_cdf(-2.0, "DU", -5; g0 = 1.5, method = :single); Fd = ltratio_cdf(-2.0, "DU", -5; g0 = 1.5, method = :double)
-    fa = ltratio_pdf(-3.0, "DT", -5; g0 = 2); fs = ltratio_pdf(-3.0, "DT", -5; g0 = 2, method = :single); fd = ltratio_pdf(-3.0, "DT", -5; g0 = 2, method = :double)
+    Fa = DFLimit.DFExact.ltratio_dist_old(2, -2.0, "DU", -5; g0 = 1.5); Fk = DFLimit.DFExact.ltratio_dist_old(2, -2.0, "DU", -5; g0 = 1.5, method = :contour)
+    Fs = DFLimit.DFExact.ltratio_dist_old(2, -2.0, "DU", -5; g0 = 1.5, method = :single); Fd = DFLimit.DFExact.ltratio_dist_old(2, -2.0, "DU", -5; g0 = 1.5, method = :double)
+    fa = DFLimit.DFExact.ltratio_dist_old(1, -3.0, "DT", -5; g0 = 2); fs = DFLimit.DFExact.ltratio_dist_old(1, -3.0, "DT", -5; g0 = 2, method = :single); fd = DFLimit.DFExact.ltratio_dist_old(1, -3.0, "DT", -5; g0 = 2, method = :double)
     check(Fa == Fk && abs(Fa - 0.864977240077167) < 1e-12 && abs(Fa - Fs) < 1e-12 && abs(Fa - Fd) < 1e-10 && abs(fa - fs) < 1e-10 && abs(fa - fd) < 1e-8,
           @sprintf("DU c = -5 g0 = 1.5: F(-2) auto = contour %.15f (MATLAB 0.864977240077167), single %.1e, double %.1e; DT c = -5 g0 = 2 f(-3): single %.1e, double %.1e",
                    Fa, abs(Fa - Fs), abs(Fa - Fd), abs(fa - fs), abs(fa - fd)))
-    q = ltratio_icdf(0.05, "DT", -10; g0 = 0.5); Fq = ltratio_cdf(q, "DT", -10; g0 = 0.5, method = :double, verified = true)
-    check(abs(Fq - 0.05) < 1e-10, @sprintf("ltratio_icdf(0.05, \"DT\", -10; g0 = 0.5) = %.10f, F there by the conditional integral %.1e off", q, abs(Fq - 0.05)))
-    ms = (msg(() -> ltratio_cdf(-2.0, "DK", -5; g0 = 1, method = :contour)), msg(() -> ltratio_cdf(-2.0, "DU", -5; method = :contour)),
-          msg(() -> ltratio_cdf(-2.0, "SU", -5; method = :contour)))
+    q = DFLimit.DFExact.ltratio_icdf_old(0.05, "DT", -10; g0 = 0.5); Fq = DFLimit.DFExact.ltratio_dist_old(2, q, "DT", -10; g0 = 0.5, method = :double, verified = true)
+    check(abs(Fq - 0.05) < 1e-10, @sprintf("DFLimit.DFExact.ltratio_icdf_old(0.05, \"DT\", -10; g0 = 0.5) = %.10f, F there by the conditional integral %.1e off", q, abs(Fq - 0.05)))
+    ms = (msg(() -> DFLimit.DFExact.ltratio_dist_old(2, -2.0, "DK", -5; g0 = 1, method = :contour)), msg(() -> DFLimit.DFExact.ltratio_dist_old(2, -2.0, "DU", -5; method = :contour)),
+          msg(() -> DFLimit.DFExact.ltratio_dist_old(2, -2.0, "SU", -5; method = :contour)))
     check(all(==(D.CONTOUR_MSG), ms), "method :contour outside a fixed start in cases DU, DT: the error \"" * D.CONTOUR_MSG * "\"")
     @printf("  (the contour integral: %.1f s)\n", time() - t)
 end
@@ -317,27 +317,27 @@ let t = time()
           ("DU", -5.0, 0.0, 0.0, -4.5, 0.0005234905959262681, 0.0022074999304135296))
     wv = 0.0; w1 = 0.0
     for (cas, c, c0, g0, x, F, f) in VR
-        wv = max(wv, abs(ltratio_cdf(x, cas, c; c0, g0, verified = true) - F), abs(ltratio_pdf(x, cas, c; c0, g0, verified = true) - f))
-        w1 = max(w1, abs(ltratio_cdf(x, cas, c; c0, g0) - F), abs(ltratio_pdf(x, cas, c; c0, g0) - f))
+        wv = max(wv, abs(DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; c0, g0, verified = true) - F), abs(DFLimit.DFExact.ltratio_dist_old(1, x, cas, c; c0, g0, verified = true) - f))
+        w1 = max(w1, abs(DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; c0, g0) - F), abs(DFLimit.DFExact.ltratio_dist_old(1, x, cas, c; c0, g0) - f))
     end
     check(wv < 1e-14 && w1 < 1e-9, @sprintf("verified = true reproduces the checked computation at %d points to %.1e; the default (one evaluation) is within %.1e", length(VR), wv, w1))
     nwarn(f) = (io = IOBuffer(); Base.CoreLogging.with_logger(Base.CoreLogging.SimpleLogger(io, Base.CoreLogging.Warn)) do; f(); end; count("one evaluation", String(take!(io))))
-    fire = (nwarn(() -> ltratio_cdf(-3.0, "DU", -5; c0 = 2.0, method = :double)), nwarn(() -> ltratio_cdf([-3.0, 1.0], "DK", 2; c0 = -5.0, method = :double)),
-            nwarn(() -> ltratio_cdf(-5.0, "DU", -20; c0 = 2.0, g0 = 0.5)), nwarn(() -> ltratio_icdf([0.05, 0.5], "DU", -20; c0 = 2.0, g0 = 0.5)),
-            nwarn(() -> ltratio_cdf(-2.0, "SK", -0.1; c0 = 1.0, method = :double)), nwarn(() -> ltratio_cdf(-2.0, "DU", 2; c0 = -2.0, g0 = 1.0, method = :contour)),
-            nwarn(() -> try; ltratio_cdf(-8.4, "DU", 2; c0 = 5.0, g0 = 1.5, method = :contour); catch; end), nwarn(() -> ltratio_cdf(-6.0, "DK", -25; g0 = 1.0, method = :double)))
+    fire = (nwarn(() -> DFLimit.DFExact.ltratio_dist_old(2, -3.0, "DU", -5; c0 = 2.0, method = :double)), nwarn(() -> DFLimit.DFExact.ltratio_dist_old(2, [-3.0, 1.0], "DK", 2; c0 = -5.0, method = :double)),
+            nwarn(() -> DFLimit.DFExact.ltratio_dist_old(2, -5.0, "DU", -20; c0 = 2.0, g0 = 0.5)), nwarn(() -> DFLimit.DFExact.ltratio_icdf_old([0.05, 0.5], "DU", -20; c0 = 2.0, g0 = 0.5)),
+            nwarn(() -> DFLimit.DFExact.ltratio_dist_old(2, -2.0, "SK", -0.1; c0 = 1.0, method = :double)), nwarn(() -> DFLimit.DFExact.ltratio_dist_old(2, -2.0, "DU", 2; c0 = -2.0, g0 = 1.0, method = :contour)),
+            nwarn(() -> try; DFLimit.DFExact.ltratio_dist_old(2, -8.4, "DU", 2; c0 = 5.0, g0 = 1.5, method = :contour); catch; end), nwarn(() -> DFLimit.DFExact.ltratio_dist_old(2, -6.0, "DK", -25; g0 = 1.0, method = :double)))
     # (the failing contour integral at c = 2, c0 = 5, g0 = 1.5 gives 1.2e44: since November 23, 2026 the final check of the
     # distribution function, cdf_range_check, turns it into an error that names the call, after the warning)
-    e84 = try; ltratio_cdf(-8.4, "DU", 2; c0 = 5.0, g0 = 1.5, method = :contour); nothing; catch err; err; end
+    e84 = try; DFLimit.DFExact.ltratio_dist_old(2, -8.4, "DU", 2; c0 = 5.0, g0 = 1.5, method = :contour); nothing; catch err; err; end
     check(e84 isa ErrorException && occursin("outside [0, 1] by more than 1.0e-8", e84.msg), "DU c = 2 c0 = 5 g0 = 1.5, the contour integral at x = -8.4 (1.2e44): the error of the final check")
-    quiet = (nwarn(() -> ltratio_cdf(-3.0, "DU", -5; c0 = 2.0)), nwarn(() -> ltratio_cdf(-2.0, "DU", -5)), nwarn(() -> ltratio_cdf(-2.0, "DU", -5; g0 = 1.5)),
-             nwarn(() -> ltratio_cdf(-3.0, "DU", -5; c0 = 2.0, method = :double, verified = true)), nwarn(() -> ltratio_icdf(0.05, "DU", -5; c0 = -2.0)),
+    quiet = (nwarn(() -> DFLimit.DFExact.ltratio_dist_old(2, -3.0, "DU", -5; c0 = 2.0)), nwarn(() -> DFLimit.DFExact.ltratio_dist_old(2, -2.0, "DU", -5)), nwarn(() -> DFLimit.DFExact.ltratio_dist_old(2, -2.0, "DU", -5; g0 = 1.5)),
+             nwarn(() -> DFLimit.DFExact.ltratio_dist_old(2, -3.0, "DU", -5; c0 = 2.0, method = :double, verified = true)), nwarn(() -> DFLimit.DFExact.ltratio_icdf_old(0.05, "DU", -5; c0 = -2.0)),
              nwarn(() -> coef_cdf([-10.0, -5.0], "DU", -5)))
     check(all(==(1), fire) && all(==(0), quiet), "the warnings of the brittle regimes: once each where they should (" * join(fire, " ") * "), none elsewhere (" * join(quiet, " ") * ")")
     # case DU with a fixed start, c0 > 3 at c > 1.5: the contour integral fails (1e44 at c = 2, c0 = 5, g0 = 1.5), :auto takes
     # the conditional integral, without a warning
-    Fa = 0.0; na = nwarn(() -> (Fa = ltratio_cdf(-8.4075, "DU", 2; c0 = 5.0, g0 = 1.5)))
-    Fl = ltratio_cdf(-8.4075, "DU", 2; c0 = 5.0, g0 = 1.5, method = :single)
+    Fa = 0.0; na = nwarn(() -> (Fa = DFLimit.DFExact.ltratio_dist_old(2, -8.4075, "DU", 2; c0 = 5.0, g0 = 1.5)))
+    Fl = DFLimit.DFExact.ltratio_dist_old(2, -8.4075, "DU", 2; c0 = 5.0, g0 = 1.5, method = :single)
     check(abs(Fa - Fl) < 1e-9 && na == 0, @sprintf("DU c = 2 c0 = 5 g0 = 1.5: F(-8.4075) by :auto %.12f, line integral %.1e off, %d warnings", Fa, abs(Fa - Fl), na))
     @printf("  (the default and verified: %.1f s)\n", time() - t)
 end

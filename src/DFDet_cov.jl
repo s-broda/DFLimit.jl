@@ -273,11 +273,11 @@ function mixture_both(D::Determ, x::Vector{Float64}, c::Float64, rho::Float64, c
     Fq = [qk < lo ? 0.0 : 1.0 for qk in q]
     ib = findall(qk -> lo <= qk <= hi, q)
     if !isempty(ib)
-        Fq[ib] = dist_cdf(D, q[ib], c; c0, start, gamma0, verified, method)
+        Fq[ib] = dist_cdf_old(D, q[ib], c; c0, start, gamma0, verified, method)
         # (where the line integral, the engine's default for these designs at c0 = 0, returns a value that is not finite,
         # the inversion on paths: case DK at c = 0 gives NaN at x = -7.8125 and below x = 1e-150 on the positive side)
         nf = [ib[k] for k in eachindex(ib) if !isfinite(Fq[ib[k]])]
-        isempty(nf) || (Fq[nf] = dist_cdf(D, q[nf], c; c0, start, gamma0, verified, method = :paths))
+        isempty(nf) || (Fq[nf] = dist_cdf_old(D, q[nf], c; c0, start, gamma0, verified, method = :paths))
     end
     F = zeros(length(x)); f = zeros(length(x))
     for i in eachindex(x), k in first[i]:first[i+1]-1
@@ -365,7 +365,7 @@ function cov_eval(fn::String, D::Determ, xs::AbstractVector, c::Float64, which::
     x = Float64.(collect(xs))
     rho == 0 && return which == 1 ? normcdf_.(x) : normpdf_.(x)
     if rho < 0
-        v = rho == -1 ? (which == 1 ? dist_cdf(D, -x, c; c0, start, gamma0, verified) : dist_pdf(D, -x, c; c0, start, gamma0, verified)) :
+        v = rho == -1 ? (which == 1 ? dist_cdf_old(D, -x, c; c0, start, gamma0, verified) : dist_pdf_old(D, -x, c; c0, start, gamma0, verified)) :
                         cov_eval(fn, D, -x, c, which, start, gamma0, gls, verified, vtol, -rho; method, c0)
         return which == 1 ? [isnan(y) ? NaN : 1 - y for y in v] : v
     end
@@ -390,7 +390,7 @@ function cov_quantile_(D::Determ, p::Real, c::Float64, start::Symbol, gamma0::Re
     isfinite(c0) || throw(ArgumentError("$fn: c0 must be a finite real scalar"))
     rho == 0 && return sqrt(2) * erfinv(2 * Float64(p) - 1)
     if rho < 0
-        rho == -1 && return -dist_quantile(D, 1 - p, c; x0 = -x0, tol, c0, start, gamma0)
+        rho == -1 && return -dist_quantile_old(D, 1 - p, c; x0 = -x0, tol, c0, start, gamma0)
         return -cov_quantile_(D, 1 - p, c, start, gamma0, gls, -rho; x0 = -x0, tol, method, c0)
     end
     m = cov_method(fn, method, rho, c, start == :fixed && gamma0 != 0)

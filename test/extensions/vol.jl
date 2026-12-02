@@ -119,12 +119,12 @@ const V3 = volpath([0.2, 0.7], [2.0, 1.0, 0.5]); const C3 = [-3.0, 0.0, -10.0]
     @testset "a dummy boundary at a constant variance: the engine's paths to rounding" begin
         for D in (trend(-1), trend(0), trend(1), perron(:C, 0.6)), c in (0.0, -10.0, -100.0)
             V = volpath([0.4], [1.0, 1.0])
-            @test maximum(abs, dist_cdf(D, xs, c; vol = V) .- dist_cdf(D, xs, c; method = :paths)) < 1e-12
-            @test maximum(abs, dist_pdf(D, xs, c; vol = V) .- dist_pdf(D, xs, c; method = :paths)) < 1e-12
+            @test maximum(abs, DFLimit.DFDet.dist_cdf_old(D, xs, c; vol = V) .- DFLimit.DFDet.dist_cdf_old(D, xs, c; method = :paths)) < 1e-12
+            @test maximum(abs, DFLimit.DFDet.dist_pdf_old(D, xs, c; vol = V) .- DFLimit.DFDet.dist_pdf_old(D, xs, c; method = :paths)) < 1e-12
         end
         # (and as a vector of equal c, with c0)
         V = volpath([0.25, 0.75], [1.0, 1.0, 1.0])
-        @test maximum(abs, dist_cdf(trend(0), xs, [-5.0, -5.0, -5.0]; vol = V, c0 = -2.0) .- dist_cdf(trend(0), xs, -5.0; c0 = -2.0, method = :paths)) < 1e-12
+        @test maximum(abs, dist_cdf(trend(0), xs, [-5.0, -5.0, -5.0]; vol = V, c0 = -2.0) .- DFLimit.DFDet.dist_cdf_old(trend(0), xs, -5.0; c0 = -2.0, method = :paths)) < 1e-12
     end
     @testset "the prototype's table: F at the constant-variance 5% values (eight decimals)" begin
         # (the points are the constant-variance critical values rounded to six decimals, as the prototype took them)
@@ -176,10 +176,10 @@ const V3 = volpath([0.2, 0.7], [2.0, 1.0, 0.5]); const C3 = [-3.0, 0.0, -10.0]
         @test occursin("at most 0", errmsg(() -> dist_cdf(trend(0), x, 1.0; vol = V2)))
         @test occursin("at most 0", errmsg(() -> dist_cdf(trend(0), x, [0.0, 1.0]; vol = V2)))
         @test occursin("at least -480", errmsg(() -> dist_cdf(trend(0), x, -500.0; vol = V2)))
-        @test occursin("method must be :auto or :paths", errmsg(() -> dist_cdf(trend(0), x, -5.0; vol = V2, method = :line)))
+        @test occursin("method must be :auto or :paths", errmsg(() -> DFLimit.DFDet.dist_cdf_old(trend(0), x, -5.0; vol = V2, method = :line)))
         @test occursin("rho and vol together", errmsg(() -> dist_cdf(trend(0), x, -5.0; vol = V2, rho = 0.5)))
         @test occursin("must be a volatility path", errmsg(() -> dist_cdf(trend(0), x, -5.0; vol = [0.3])))
-        @test occursin("engine = :classical", errmsg(() -> ltratio_cdf(x, "DU", 0; vol = V2, engine = :classical)))
+        @test occursin("engine = :classical", errmsg(() -> DFLimit.DFExact.ltratio_dist_old(2, x, "DU", 0; vol = V2, engine = :classical)))
         @test occursin("needs a volatility path", errmsg(() -> ltratio_cdf(x, "DU", [0.0, -1.0])))
     end
     @testset "type stability" begin

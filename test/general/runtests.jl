@@ -57,8 +57,8 @@ end
         xs = [-3.5, -2.0, -0.7, 0.4]
         # (method = :auto takes the line integral with the explicit kernel at c0 = 0; :paths the inversion on paths)
         for (cas, p) in (("DK", -1), ("DU", 0), ("DT", 1)), m in (:auto, :paths)
-            @test maximum(abs, dist_cdf(trend(p), xs, -5.0; method = m) - ltratio_cdf(xs, cas, -5.0; engine = :classical)) < 1e-10
-            @test maximum(abs, dist_pdf(trend(p), xs, -5.0; method = m) - ltratio_pdf(xs, cas, -5.0; engine = :classical)) < 1e-10
+            @test maximum(abs, DFLimit.DFDet.dist_cdf_old(trend(p), xs, -5.0; method = m) - DFLimit.DFExact.ltratio_dist_old(2, xs, cas, -5.0; engine = :classical)) < 1e-10
+            @test maximum(abs, DFLimit.DFDet.dist_pdf_old(trend(p), xs, -5.0; method = m) - DFLimit.DFExact.ltratio_dist_old(1, xs, cas, -5.0; engine = :classical)) < 1e-10
         end
     end
     @testset "fixed start: Qf against DFLimit's qstart" begin
@@ -109,18 +109,18 @@ end
     @testset "distribution function: fixed and stationary start" begin
         xs = [-3.5, -2.0, -0.7, 0.4]
         @test maximum(abs, dist_cdf(trend(1), xs, -5.0; start = :fixed, gamma0 = 2.0) - ltratio_cdf(xs, "DT", -5.0; g0 = 2.0)) < 1e-10
-        @test maximum(abs, dist_cdf(trend(-1), xs, -5.0; start = :fixed, gamma0 = 1.5) - ltratio_cdf(xs, "DK", -5.0; g0 = 1.5, engine = :classical)) < 1e-10
+        @test maximum(abs, dist_cdf(trend(-1), xs, -5.0; start = :fixed, gamma0 = 1.5) - DFLimit.DFExact.ltratio_dist_old(2, xs, "DK", -5.0; g0 = 1.5, engine = :classical)) < 1e-10
         for m in (:auto, :paths)
-            @test maximum(abs, dist_cdf(trend(0), xs, -5.0; start = :stationary, method = m) - ltratio_cdf(xs, "SU", -5.0)) < 1e-10
-            @test maximum(abs, dist_pdf(trend(1), xs, -10.0; start = :stationary, method = m) - ltratio_pdf(xs, "ST", -10.0)) < 1e-10
+            @test maximum(abs, DFLimit.DFDet.dist_cdf_old(trend(0), xs, -5.0; start = :stationary, method = m) - ltratio_cdf(xs, "SU", -5.0)) < 1e-10
+            @test maximum(abs, DFLimit.DFDet.dist_pdf_old(trend(1), xs, -10.0; start = :stationary, method = m) - ltratio_pdf(xs, "ST", -10.0)) < 1e-10
         end
     end
     @testset "fixed start far from the unit root" begin
         # (the cases that failed with the earlier placement grid, by 11 and 2.4; now without a warning)
         xs = [-8.0, -5.0, -3.0, -1.0, 1.0]
         for (D, cas, g) in ((trend(0), "DU", 1.5), (trend(1), "DT", 3.0))
-            F = @test_logs min_level = Logging.Warn dist_cdf(D, xs, -40.0; start = :fixed, gamma0 = g)
-            @test maximum(abs, F - ltratio_cdf(xs, cas, -40.0; g0 = g, verified = true)) < 1e-9
+            F = @test_logs min_level = Logging.Warn DFLimit.DFDet.dist_cdf_old(D, xs, -40.0; start = :fixed, gamma0 = g)   # (the general engine)
+            @test maximum(abs, F - DFLimit.DFExact.ltratio_dist_old(2, xs, cas, -40.0; g0 = g, verified = true)) < 1e-9
         end
         # the panels cut to the rate of log Mt (case DT at c = -50, g0 = 5: off by 9e-4 without)
         @test maximum(abs, dist_cdf(trend(1), [-3.0, 0.0, 3.0], -50.0; start = :fixed, gamma0 = 5.0) .- 1) < 1e-9
@@ -137,7 +137,7 @@ end
         F = dist_cdf(trend(-1), [4.0, 8.0], -0.5; c0 = 2.0, start = :fixed, gamma0 = 1.0)
         @test maximum(abs, F .- 1) < 1e-10
         xs = [-3.0, 0.0, 4.0, 12.0]
-        @test maximum(abs, dist_cdf(trend(-1), xs, 0.0; c0 = -2.0, start = :fixed, gamma0 = 1.0) - ltratio_cdf(xs, "DK", 0.0; c0 = -2.0, g0 = 1.0, engine = :classical)) < 1e-10
+        @test maximum(abs, dist_cdf(trend(-1), xs, 0.0; c0 = -2.0, start = :fixed, gamma0 = 1.0) - DFLimit.DFExact.ltratio_dist_old(2, xs, "DK", 0.0; c0 = -2.0, g0 = 1.0, engine = :classical)) < 1e-10
     end
     @testset "the rules of one evaluation of the paths (path_region)" begin
         reg(D, c, c0; start = :zero, g0 = 0.0, gls = nothing) = DFDet.path_region(DFDet.startmodel(D, c, start, g0, gls), Float64(c), Float64(c0))
@@ -153,20 +153,20 @@ end
         # the step of :finestep (no deterministic terms): min(1/2, 2.5/(g0 |c0|)) times the present one, on its angle
         CP1 = DFDet.cpath_cached(Mo, 0.5); CP = DFDet.rule_path(Mo, 0.5, nothing, 1.0, :finestep, -10.0)
         @test CP.phi == CP1.phi && CP.h ≈ 0.25 * CP1.h
-        @test_throws ArgumentError dist_cdf(trend(0), [-2.0], -5.0; rule = :finest)
+        @test_throws ArgumentError DFLimit.DFDet.dist_cdf_old(trend(0), [-2.0], -5.0; rule = :finest)
         # the thin rule against the present one (up to 7.6e-10 in F and 4e-9 of the peak in f on a dense grid; here up to 8e-12)
         xs = [-3.5, -2.3, -0.7, 0.4]                         # (not at the tangency x = -2 of the GLS design with c0 = 2, where f = Inf)
         for (D, c, kw) in ((trend(0), -5.0, (c0 = 2.0,)), (perron(:C, 0.5), -13.5, (;)), (trend(1), -5.0, (c0 = -2.0, start = :stationary)),
                            (trend(1), -5.0, (c0 = 2.0, gls = -13.5)), (trend(-1), -5.0, (c0 = 2.0, start = :fixed, gamma0 = 1.0)))
-            F = dist_cdf(D, xs, c; kw...); Fp = dist_cdf(D, xs, c; kw..., rule = :present)
-            f = dist_pdf(D, xs, c; kw...); fp = dist_pdf(D, xs, c; kw..., rule = :present)
+            F = dist_cdf(D, xs, c; kw...); Fp = DFLimit.DFDet.dist_cdf_old(D, xs, c; kw..., rule = :present)
+            f = dist_pdf(D, xs, c; kw...); fp = DFLimit.DFDet.dist_pdf_old(D, xs, c; kw..., rule = :present)
             @test maximum(abs, F - Fp) < 1e-9 && maximum(abs, f - fp) < 1e-8
         end
         # :fine with a fixed start and c0 < 0 near the unit root, where the present rule was off by up to 1e-3 (the upper
         # tail of case DK at c = 0.5, c0 = -5, g0 = 1: 1.8e-3 at x = 34.04; the range check refused x = 45.1 at c0 = -10)
         xs = [7.435, 16.304, 25.173, 34.042]
         F = dist_cdf(trend(-1), xs, 0.5; c0 = -5.0, start = :fixed, gamma0 = 1.0)
-        @test maximum(abs, F - ltratio_cdf(xs, "DK", 0.5; c0 = -5.0, g0 = 1.0, engine = :classical)) < 1e-10
+        @test maximum(abs, F - DFLimit.DFExact.ltratio_dist_old(2, xs, "DK", 0.5; c0 = -5.0, g0 = 1.0, engine = :classical)) < 1e-10
         @test 0.99 < dist_cdf(trend(-1), [45.11], 0.5; c0 = -10.0, start = :fixed, gamma0 = 1.0)[1] <= 1
     end
     @testset "local null value c0" begin
@@ -195,8 +195,8 @@ end
         @test abs(F20 - 0.3) < 2e-8
         @test abs(DFLimit.coef_cdf(y, "DK", 20.0; engine = :general) - F20) < 1e-12
         @test abs(DFLimit.coef_cdf(y, trend(-1), 20.0; engine = :general) - F20) < 1e-12
-        @test abs(ltratio_cdf(0.0, "DK", 20.0; c0 = y, engine = :general) - F20) < 1e-12
-        @test abs(dist_cdf(trend(-1), [0.0], 20.0; c0 = y)[1] - F20) < 1e-12
+        @test abs(DFLimit.DFExact.ltratio_dist_old(2, 0.0, "DK", 20.0; c0 = y, engine = :general) - F20) < 1e-12
+        @test abs(DFLimit.DFDet.dist_cdf_old(trend(-1), [0.0], 20.0; c0 = y)[1] - F20) < 1e-12   # (the general engine up to c = 20)
         # an intercept and a trend at c = 16, the end of the range with deterministic terms (within 2.2e-9 of the classical
         # engine at seven levels)
         for (cas, p) in (("DU", 0), ("DT", 1)), pr in (0.01, 0.5, 0.99)
@@ -229,7 +229,8 @@ end
         # (with a fixed start and deterministic terms 10: case DU at c = 12, g0 = 1 was off by 3e-5 without a warning)
         @test occursin("up to c = 10", msg(() -> DFDet.coef_cdf(trend(0), [12.0], 12.0; start = :fixed, gamma0 = 1.0)))
         @test isfinite(DFDet.coef_cdf(trend(-1), [20.0], 20.0; start = :fixed, gamma0 = 1.0)[1])
-        @test occursin("the t-ratio (dist_cdf) at c = 18", msg(() -> dist_cdf(perron(:A, 0.5), [0.0], 18.0; c0 = 2.0)))
+        @test occursin("the distribution is computed for c <= 12", msg(() -> dist_cdf(perron(:A, 0.5), [0.0], 18.0; c0 = 2.0)))
+        @test occursin("the t-ratio (dist_cdf) at c = 18", msg(() -> DFLimit.DFDet.dist_cdf_old(perron(:A, 0.5), [0.0], 18.0; c0 = 2.0)))
         @test occursin("the moments of the t-ratio (dist_moments)", msg(() -> dist_moments(trend(1), 17.0)))
         @test occursin("the linear form", msg(() -> lin_cdf(trend(0), [0.0], 1.0, 17.0)))
         @test occursin("the general engine", msg(() -> DFLimit.coef_cdf(17.0, "DU", 17.0; engine = :general)))
@@ -262,7 +263,7 @@ end
         @test maximum(abs, dist_cdf(perron(:A, 0.4), xs, -5.0; gls = -13.5) - dist_cdf(trend(1), xs, -5.0; gls = -13.5)) < 1e-12
         @test maximum(abs, dist_cdf(trend(0), xs, -5.0; gls = -13.5) - dist_cdf(trend(-1), xs, -5.0)) < 1e-12
         xs = [-1.0, 1.0, 3.0]
-        for m in (:auto, :paths); @test maximum(abs, dist_cdf(trend(0), xs, 4.0; method = m) - ltratio_cdf(xs, "DU", 4.0)) < 1e-10; end
+        for m in (:auto, :paths); @test maximum(abs, DFLimit.DFDet.dist_cdf_old(trend(0), xs, 4.0; method = m) - ltratio_cdf(xs, "DU", 4.0)) < 1e-10; end
     end
     @testset "GLS detrending with c0, the coefficient statistic, moments; no start" begin
         xs = [-3.0, -2.0, -1.0, 0.5]
@@ -352,8 +353,8 @@ end
         # the t-ratio above the unit root with c0 < 0 (the vertical line): the part at the root of X(v) = c0 v^2 + x v + a by
         # Filon's rule (`filon_roots_x`); without it F was off by 3e-5 to 6.5e-3 and f by more
         let xs = [22.91, 94.61, 166.3]
-            @test maximum(abs, dist_cdf(trend(-1), xs, 5.0; c0 = -3.0) - ltratio_cdf(xs, "DK", 5.0; c0 = -3.0, engine = :classical)) < 1e-12
-            fc = ltratio_pdf(xs, "DK", 5.0; c0 = -3.0, engine = :classical)
+            @test maximum(abs, dist_cdf(trend(-1), xs, 5.0; c0 = -3.0) - DFLimit.DFExact.ltratio_dist_old(2, xs, "DK", 5.0; c0 = -3.0, engine = :classical)) < 1e-12
+            fc = DFLimit.DFExact.ltratio_dist_old(1, xs, "DK", 5.0; c0 = -3.0, engine = :classical)
             @test maximum(abs.(dist_pdf(trend(-1), xs, 5.0; c0 = -3.0) .- fc) ./ fc) < 1e-9
         end
         # the density of U - aV against a difference quotient of its distribution function
@@ -369,14 +370,14 @@ end
         for (D, cas, st) in ((trend(0), "DU", :zero), (trend(1), "ST", :stationary))
             m = ltratio_mom(2, cas, -300.0); xs = m[1] .+ sqrt(m[2] - m[1]^2) .* [-2.0, 0.0, 2.0]
             for m in (:auto, :paths)
-                @test maximum(abs, dist_cdf(D, xs, -300.0; start = st, method = m) - ltratio_cdf(xs, cas, -300.0; verified = true)) < 1e-10
-                @test maximum(abs, dist_pdf(D, xs, -300.0; start = st, method = m) - ltratio_pdf(xs, cas, -300.0; verified = true)) < 1e-10
+                @test maximum(abs, DFLimit.DFDet.dist_cdf_old(D, xs, -300.0; start = st, method = m) - ltratio_cdf(xs, cas, -300.0; verified = true)) < 1e-10
+                @test maximum(abs, DFLimit.DFDet.dist_pdf_old(D, xs, -300.0; start = st, method = m) - ltratio_pdf(xs, cas, -300.0; verified = true)) < 1e-10
             end
         end
         # the explosive side: the upper tail on the refined vertical line (c = 5, mean + 3 sd)
         for m in (:auto, :paths)
-            @test abs(dist_cdf(trend(1), [78.23], 5.0; method = m)[1] - ltratio_cdf(78.23, "DT", 5.0; verified = true)) < 1e-10
-            @test abs(dist_cdf(trend(-1), [193.8], 5.0; method = m)[1] - ltratio_cdf(193.8, "DK", 5.0; verified = true)) < 1e-10
+            @test abs(DFLimit.DFDet.dist_cdf_old(trend(1), [78.23], 5.0; method = m)[1] - ltratio_cdf(78.23, "DT", 5.0; verified = true)) < 1e-10
+            @test abs(DFLimit.DFDet.dist_cdf_old(trend(-1), [193.8], 5.0; method = m)[1] - ltratio_cdf(193.8, "DK", 5.0; verified = true)) < 1e-10
         end
         xs = [-3.5, -2.0, -0.7]
         F = @test_logs min_level = Logging.Warn dist_cdf(perron(:B, 0.5), xs, -5.0; verified = true)
@@ -386,13 +387,13 @@ end
         @test dist_pdf(trend(-1), [-2.0, -1.5], 0.0; c0 = 2.0)[1] == Inf
         @test isfinite(dist_pdf(trend(0), [-2.0], 0.0; c0 = 2.0)[1])
         q = dist_quantile(trend(0), [0.05, 0.10]; x0 = -2.8)
-        @test maximum(abs, q - ltratio_icdf([0.05, 0.10], "DU"; engine = :classical)) < 1e-8
+        @test maximum(abs, q - DFLimit.DFExact.ltratio_icdf_old([0.05, 0.10], "DU"; engine = :classical)) < 1e-8
     end
     @testset "fixed start with c0 > 0 above the unit root; the line with c0 < 0 (Filon's rule; without it, the warning); GLS at a small cbar" begin
         m = ltratio_mom(2, "DU", 2.0; c0 = 3.0, g0 = 1.5); xs = m[1] .+ sqrt(m[2] - m[1]^2) .* [0.0, 2.0, 4.0]
         @test maximum(abs, dist_cdf(trend(0), xs, 2.0; c0 = 3.0, start = :fixed, gamma0 = 1.5) - ltratio_cdf(xs, "DU", 2.0; c0 = 3.0, g0 = 1.5, verified = true)) < 1e-10
         @test_logs min_level = Logging.Warn dist_cdf(trend(-1), [94.6], 5.0; c0 = -3.0)
-        @test abs(dist_cdf(trend(-1), [94.6], 5.0; c0 = -3.0)[1] - ltratio_cdf(94.6, "DK", 5.0; c0 = -3.0, engine = :classical)) < 1e-12
+        @test abs(dist_cdf(trend(-1), [94.6], 5.0; c0 = -3.0)[1] - DFLimit.DFExact.ltratio_dist_old(2, 94.6, "DK", 5.0; c0 = -3.0, engine = :classical)) < 1e-12
         let CP = DFDet.line_refined(DFDet.user_path(trend(-1), 5.0, :zero, 0.0, nothing, nothing, 1.0), [94.6])
             @test_logs (:warn, r"vertical line") match_mode = :any DFDet.contour_eval(CP, [94.6]; c0 = -3.0, filon = false)
         end
@@ -401,7 +402,7 @@ end
     @testset "bounded caches, no second refinement of a line" begin
         old = DFDet.CACHE_MAX[]; DFDet.CACHE_MAX[] = 3
         try
-            for c in (-1.0, -2.0, -3.0, -4.0, -5.0); dist_cdf(trend(0), [-2.0], c; method = :paths); end   # (the paths: the line integral keeps no outer contour)
+            for c in (-1.0, -2.0, -3.0, -4.0, -5.0); DFLimit.DFDet.dist_cdf_old(trend(0), [-2.0], c; method = :paths); end   # (the paths: the line integral keeps no outer contour)
             @test length(DFDet.CPCACHE) <= 3 && length(DFDet.CPORDER) == length(DFDet.CPCACHE)
         finally
             DFDet.CACHE_MAX[] = old
@@ -482,7 +483,7 @@ end
         footprint() = Sys.isapple() ? (buf = zeros(UInt8, 96); ccall(:proc_pid_rusage, Cint, (Cint, Cint, Ptr{UInt8}), getpid(), 0, buf) == 0 ?
                                        Float64(reinterpret(UInt64, buf[73:80])[1]) : Float64(Sys.maxrss())) : Float64(Sys.maxrss())
         D = Determ([0.0, 0.4, 1.0], [[1.0 1.0; 1.0 0.0], [1.0 0.0; 1.0 0.0]], "1 + r, 1{r <= 0.4}")
-        refuse(c) = try; with_logger(NullLogger()) do; dist_cdf(D, [-2.0], c); end; nothing; catch err; err; end
+        refuse(c) = try; with_logger(NullLogger()) do; DFLimit.DFDet.dist_cdf_old(D, [-2.0], c); end; nothing; catch err; err; end   # (the general engine's guard)
         refuse(0.0)                                      # (the code compiled; the path of c = 1 is built in the timed call)
         GC.gc(); f0 = footprint()
         el = @elapsed e = refuse(1.0)
@@ -500,7 +501,7 @@ end
         @test el < 60
         # the caps of the outer hyperbola (a factor hfac of its step far below one) and of the grid of the moments (c far
         # above the unit root)
-        e = try; dist_cdf(trend(0), [-2.0], -5.0; hfac = 1e-4); nothing; catch err; err; end
+        e = try; DFLimit.DFDet.dist_cdf_old(trend(0), [-2.0], -5.0; hfac = 1e-4); nothing; catch err; err; end
         @test e isa ErrorException && occursin("PATH_MAXNODES", e.msg)
         # (far above the unit root the range of c refuses first, before the cap of the grid of the moments)
         e = try; dist_moments(trend(0), 1e5); nothing; catch err; err; end
@@ -510,10 +511,10 @@ end
         # (on -100 <= c < -60 the 45-degree hyperbola left errors up to 1.4e-9 against the line integral; the angle of
         # fixed_phi and the caps of the segments from c = -60 on give 5e-13, case DK 3e-11)
         for (cas, p, st) in (("DK", -1, :zero), ("DU", 0, :zero), ("DT", 1, :zero), ("SU", 0, :stationary)), c in (-70.0, -85.0, -100.0)
-            xs = ltratio_icdf([0.01, 0.5, 0.99], cas, c; engine = :classical)
+            xs = DFLimit.DFExact.ltratio_icdf_old([0.01, 0.5, 0.99], cas, c; engine = :classical)
             # (the paths: method = :auto takes the line integral with the explicit kernel at c0 = 0)
-            F = with_logger(NullLogger()) do; dist_cdf(trend(p), xs, c; start = st, method = :paths); end
-            @test maximum(abs, F .- ltratio_cdf(xs, cas, c; engine = :classical, method = :single)) < 1e-10
+            F = with_logger(NullLogger()) do; DFLimit.DFDet.dist_cdf_old(trend(p), xs, c; start = st, method = :paths); end
+            @test maximum(abs, F .- DFLimit.DFExact.ltratio_dist_old(2, xs, cas, c; engine = :classical, method = :single)) < 1e-10
         end
     end
     @testset "non-finite arguments: a limit or an error that names the argument (as the C engine and MATLAB)" begin

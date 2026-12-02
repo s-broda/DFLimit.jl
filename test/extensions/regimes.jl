@@ -109,8 +109,8 @@ end
                 # the package's hyperbola under regimes starts at 70 degrees since the end of November 2026 (`VOL_PHI`), and
                 # on it the rule :present is within 4.6e-12 of the prototype in F and 1.3e-12 in f, where it was 1.7e-15 on
                 # the prototype's own contour; the default rule of one evaluation beside it)
-                @test note("F, the present rule", maximum(abs, dist_cdf(Dc, xs, c; vol = V, c0, rule = :present, kw...) .- F)) < 2e-11
-                @test note("f, the present rule", maximum(abs, dist_pdf(Dc, xs, c; vol = V, c0, rule = :present, kw...) .- f)) < 2e-11
+                @test note("F, the present rule", maximum(abs, DFLimit.DFDet.dist_cdf_old(Dc, xs, c; vol = V, c0, rule = :present, kw...) .- F)) < 2e-11
+                @test note("f, the present rule", maximum(abs, DFLimit.DFDet.dist_pdf_old(Dc, xs, c; vol = V, c0, rule = :present, kw...) .- f)) < 2e-11
                 # (the default rule, the thin outer step on the 70-degree hyperbola: within 9.2e-12 of the prototype in F and
                 # 4.7e-12 in f; on the 45-degree hyperbola it was off by 6.5e-9 in F and 3.0e-8 in f for the quadratic trend
                 # detrended first under three regimes with their own c.  On the cells of the paper's table and of its
@@ -122,7 +122,7 @@ end
                 c0 = num(v[k]); p = num(v[k+1]); q = num(v[k+2])
                 Dc, kw = ref_call(D, kind, par)
                 # (the search to 1e-10: below 1e-12 the computed F has steps of the order 1e-13, where the paths are placed anew)
-                @test note("the quantiles", abs(dist_quantile(Dc, p, c; vol = V, c0, x0 = -2.5, tol = 1e-10, rule = :present, kw...) - q)) < 1e-9
+                @test note("the quantiles", abs(DFLimit.DFDet.dist_quantile_old(Dc, p, c; vol = V, c0, x0 = -2.5, tol = 1e-10, rule = :present, kw...) - q)) < 1e-9
             end
         end
         @test counts["F, the present rule"] >= 280 && counts["the quantiles"] >= 350 && counts["the determinant (gls)"] == 80 &&
@@ -137,14 +137,14 @@ end
     @testset "a dummy boundary at a constant variance: the engine's variants" begin
         V = volpath([0.4], [1.0, 1.0])
         for D in (trend(-1), trend(0), trend(1), perron(:C, 0.6)), c in (-2.0, -10.0)
-            @test maximum(abs, dist_cdf(D, xs, c; vol = V, start = :stationary) .- dist_cdf(D, xs, c; start = :stationary, method = :paths)) < 1e-12
-            @test maximum(abs, dist_pdf(D, xs, c; vol = V, start = :stationary) .- dist_pdf(D, xs, c; start = :stationary, method = :paths)) < 1e-12
+            @test maximum(abs, dist_cdf(D, xs, c; vol = V, start = :stationary) .- DFLimit.DFDet.dist_cdf_old(D, xs, c; start = :stationary, method = :paths)) < 1e-12
+            @test maximum(abs, dist_pdf(D, xs, c; vol = V, start = :stationary) .- DFLimit.DFDet.dist_pdf_old(D, xs, c; start = :stationary, method = :paths)) < 1e-12
             # (the fixed start's data along the contour, where the paths are those of the engine: a constant variance)
-            @test maximum(abs, fixed_cdf(D, xs, [c, c], V, 1.5) .- dist_cdf(D, xs, c; start = :fixed, gamma0 = 1.5, method = :paths)) < 1e-9
+            @test maximum(abs, fixed_cdf(D, xs, [c, c], V, 1.5) .- DFLimit.DFDet.dist_cdf_old(D, xs, c; start = :fixed, gamma0 = 1.5, method = :paths)) < 1e-9
         end
         for (D, cbar) in ((trend(1), -13.5), (perron(:B, 0.4), -18.0)), c in (0.0, -10.0)
-            @test maximum(abs, dist_cdf(D, xs, c; vol = V, gls = cbar) .- dist_cdf(D, xs, c; gls = cbar, method = :paths)) < 1e-12
-            @test maximum(abs, dist_cdf(detrend_first(D), xs, c; vol = V) .- dist_cdf(detrend_first(D), xs, c; method = :paths)) < 1e-12
+            @test maximum(abs, dist_cdf(D, xs, c; vol = V, gls = cbar) .- DFLimit.DFDet.dist_cdf_old(D, xs, c; gls = cbar, method = :paths)) < 1e-12
+            @test maximum(abs, dist_cdf(detrend_first(D), xs, c; vol = V) .- DFLimit.DFDet.dist_cdf_old(detrend_first(D), xs, c; method = :paths)) < 1e-12
         end
         # one regime is the engine itself, with its start and its detrending
         @test dist_cdf(trend(0), xs, -5.0; vol = volpath(Float64[]), start = :stationary) == dist_cdf(trend(0), xs, -5.0; start = :stationary)

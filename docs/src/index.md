@@ -33,9 +33,9 @@ in MATLAB and, all but the boundary type `"fun"` of `ltratio_region`, in R and P
 
 | function | computes |
 |---|---|
-| `ltratio_cdf(x, cas, c = 0; c0, g0, method)` | distribution function P[t <= x] of the limit |
-| `ltratio_pdf(x, cas, c = 0; c0, g0, method)` | its density |
-| `ltratio_icdf(p, cas, c = 0; c0, g0, method, tol)` | quantiles (asymptotic critical values) |
+| `ltratio_cdf(x, cas, c = 0; c0, g0, verified)` | distribution function P[t <= x] of the limit |
+| `ltratio_pdf(x, cas, c = 0; c0, g0, verified)` | its density |
+| `ltratio_icdf(p, cas, c = 0; c0, g0, tol, x0, verified)` | quantiles (asymptotic critical values) |
 | `ltratio_mom(p, cas, c = 0; c0, g0)` | moments E[t^j], j = 1..p |
 | `coef_cdf(y, cas, c = 0; c0, ...)`, `coef_icdf(p, cas, c = 0; tol, ...)` | the coefficient statistic n(phi^ - phi0) |
 | `coef_pdf(y, cas, c = 0; c0, g0)`, `coef_mom(p, cas, c = 0; c0, g0)` | its density and moments |

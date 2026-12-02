@@ -2402,7 +2402,11 @@ function cdf_range_check(fn::AbstractString, args::AbstractString, xs, F; xname:
 end
 cdf_args(cas::AbstractString, c, c0, g0) = "case $(uppercase(String(cas))), c = $c" * (c0 != 0 ? ", c0 = $c0" : "") * (g0 != 0 ? ", g0 = $g0" : "")
 
-function ltratio_dist(kind::Int, x, cas::AbstractString, c::Real; c0::Real = 0.0, g0::Real = 0.0, method::Symbol = :auto, verified::Bool = false,
+"""the classical engine's t-ratio functions as they were before the formula along parabolas (the router's choice with
+engine = :auto): kept for the functions of the companion paper that call them, for verified = true and for the values the
+formula hands on (engine = :classical)"""
+ltratio_dist_old(kind::Int, x, cas::AbstractString; kw...) = ltratio_dist_old(kind, x, cas, 0.0; kw...)
+function ltratio_dist_old(kind::Int, x, cas::AbstractString, c::Real; c0::Real = 0.0, g0::Real = 0.0, method::Symbol = :auto, verified::Bool = false,
                       engine::Symbol = :auto, kw...)
     F = ltratio_dist_(kind, x, cas, c; c0, g0, method, verified, engine, kw...)
     kind == 2 && cdf_range_check("ltratio_cdf", cdf_args(cas, c, c0, g0), x, F)
@@ -2585,66 +2589,53 @@ function brittle_msg(model::Int, stat::Bool, c::Float64, c0::Float64, g0::Float6
 end
 
 """
-    ltratio_cdf(x, cas, c = 0; c0 = 0, g0 = 0, method = :auto, verified = false)
+    ltratio_cdf(x, cas, c = 0; c0 = 0, g0 = 0, vol = nothing, rho = 1, verified = false, vtol = 1e-9)
 
 The limit as n -> inf of P[t <= x] for the least squares t-ratio t of the hypothesis phi = 1 + c0/n under phi = 1 + c/n,
-case `cas` ("DK", "DU", "DT": fixed start g0, default 0; "SK", "SU", "ST": stationary start, c <= -1e-4 (CSTAT); "DG": the
-GLS-detrended trend case of Elliott, Rothenberg and Stock, cbar = -13.5, zero start, line integral only).  x may be an
-array.  Non-finite x: 0 at -Inf, 1 at Inf, NaN at NaN.  method: :auto (the fastest representation that one evaluation
-gives to well below 1e-5 at each point, see `automethod`), :single (the line integral representation; with a fixed
-start the noncentral kernel, a triple integral in cases DU, DT), :double (the conditional integral representation) or
-:contour (the contour integral representation, `tr_contour`: the inversion formula on paths around the singularities
-of the moment generating function, with the integral over v in closed form and the
-paths in s and t deformed, a double integral with an explicit integrand, for a fixed start g0 != 0 in cases DU, DT only).
-
-verified = false (the default): one evaluation by one method at each point, no second evaluation, no refinement driven
-by an estimate, no fallback and no recomputation; a warning, once per call, where the parameters lie in a regime in which
-one evaluation is known to be brittle (`brittle_msg`).  verified = true: the conditional integral with the agreement of
-two paths and the refinement of their rules, the contour integral as two structurally different evaluations refined
-until they agree, error estimates and a status (their flagged values come with a warning with :double and :contour),
-and with :auto the rule of `automethod_verified`, the flagged values given another representation's and the values
-below 1e-3 recomputed by the conditional integral, at 1 to 4 times the cost of the default (about 1.8 with the contour
-integral; more in the tails below 1e-3, which it recomputes).  Further keywords go to the engine
-(tau, hu, N, pfac, ...).
-
-Where the paths of the line integral would exceed the bounds of the engine (c0 < 0 near zero with x > 0, where a root of
-the parabola X(v) lies far out, and large x above the unit root; see `path_error`), it refuses the point before
-evaluating it: method = :auto then takes the conditional integral there (`route_double`), method = :single raises an
-ArgumentError that names the arguments (also case DG, which has the line integral only).
-
-Two extensions of the limit, computed by the general engine (`DFLimit.DFDet.dist_cdf`; engine = :classical refuses them):
-`vol = volpath(breaks, omega)`, the innovation standard deviation piecewise constant between known dates, and with c a
-vector of one value per regime the local-to-unity parameter as well (zero start, every c <= 0; method :auto or :paths);
-`rho` (default 1), the limit rho tau_{c0} + sqrt(1 - rho^2) Z with Z standard normal and independent, which is the limit
-of the covariate-augmented t-ratio of Hansen (1995) at c0 = `cadf_c0(c, rho, R)` and of the t-ratio of the slope in a
-predictive regression with a regressor local to unity at c0 = `predictive_c0(c, rho, b)` (rho in [-1, 1]; method :auto,
-:lines or :mixture).
+case `cas` ("DK", "DU", "DT": fixed start g0, default 0; "SK", "SU", "ST": stationary start, c < 0; "DG": the
+GLS-detrended trend case of Elliott, Rothenberg and Stock, cbar = -13.5, zero start).  x may be an array.  Non-finite x:
+0 at -Inf, 1 at Inf, NaN at NaN.  The distribution is computed by the formula along parabolas, as `dist_cdf` of the
+package computes it for the case's design (one rule for every case, c and c0; the laws built are cached), for c <= 12
+(beyond, the transform is not resolved in double precision, and an ArgumentError is raised) and, with a fixed start
+g0 != 0, for c <= 3 (beyond, the table of the formula is not resolved for g0 of order one; an ArgumentError).  verified = true: every value
+a second time by this engine's checked evaluation (verified = true, the conditional and contour integrals with their
+agreement rules), a warning where the two differ by more than vtol, the formula's value returned; an ArgumentError where
+this engine refuses the case.  The keywords method and engine were removed.  vol (a volatility path, and c a vector of
+one value per regime) as in `dist_cdf`; rho != 1 (a normal component) is computed as before, by the general engine.
 
     ltratio_cdf(-2.86, "DU")                        # P[tau_mu <= -2.86] at the unit root
     ltratio_cdf(-1.94087, "DK", -5)                 # power of the 5% test of tau at c = -5
     ltratio_cdf(-3.41, "ST", -10)                   # trend case, stationary start
     ltratio_cdf(0, "DK", 2; c0 = 2)                 # t-ratio centered at the true value
 """
-ltratio_cdf(x, cas::AbstractString, c::Real = 0; kw...) = ltratio_dist(2, x, cas, c; kw...)
+ltratio_cdf(x, cas::AbstractString, c::Real = 0; kw...) = ltratio_par(2, x, cas, c; kw...)
 """
-    ltratio_pdf(x, cas, c = 0; c0 = 0, g0 = 0, method = :auto)
+    ltratio_pdf(x, cas, c = 0; c0 = 0, g0 = 0, vol, rho, verified = false, vtol = 1e-9)
 
 The limiting density of the t-ratio; arguments as in `ltratio_cdf`.  In case DK with c0 > 0 the density is infinite at
-x = -sqrt(2 c0), where the two support edges of the kernel merge (a logarithmic singularity), and Inf is returned there.
+x = -sqrt(2 c0) (-sqrt(2 (1 + g0^2) c0) with a fixed start), where the two support edges of the kernel merge (a
+logarithmic singularity), and Inf is returned there.
 """
-ltratio_pdf(x, cas::AbstractString, c::Real = 0; kw...) = ltratio_dist(1, x, cas, c; kw...)
+ltratio_pdf(x, cas::AbstractString, c::Real = 0; kw...) = ltratio_par(1, x, cas, c; kw...)
+"""the hook of the t-ratio functions on the formula along parabolas (set by the package DFLimit; this file included alone:
+the old functions)"""
+const PAR = Ref{Any}(nothing)
+const PARQ = Ref{Any}(nothing)
+ltratio_par(kind::Int, x, cas::AbstractString, c::Real; kw...) = PAR[] === nothing ? ltratio_dist_old(kind, x, cas, c; kw...) : PAR[](kind, x, cas, c; kw...)
 
 """
-    ltratio_icdf(p, cas, c = 0; tol = 1e-10, c0 = 0, g0 = 0, method = :auto)
+    ltratio_icdf(p, cas, c = 0; tol = 1e-11, c0 = 0, g0 = 0, vol, rho, verified = false, vtol = 1e-9)
 
-The limit of the p-quantile of the t-ratio, p in (0, 1) (an array), by Newton's method on `ltratio_cdf` with `ltratio_pdf`
-as the derivative, safeguarded by bisection, started at the normal approximation from the first two moments (from jets, the
-method of Bao and Kan, where the package's router has them: `DFLimit.mom_start`; otherwise from the circles of this engine).
-The keywords vol and rho (and c a vector with vol) as in `ltratio_cdf`.
+The limit of the p-quantile of the t-ratio, p in (0, 1) (an array), by the formula along parabolas (`dist_quantile` of
+the package for the case's design: a bracket by doubling steps, then Newton's method safeguarded by bisection, to
+|dx| < tol).  verified = true checks F(x) = p by this engine's checked evaluation.  The other keywords as in
+`ltratio_cdf`.
 
     ltratio_icdf([0.01, 0.05, 0.10], "DU")          # the asymptotic critical values of tau_mu
 """
-function ltratio_icdf(p, cas::AbstractString, c::Real = 0; tol::Real = 1e-10, c0::Real = 0.0, g0::Real = 0.0, method::Symbol = :auto,
+ltratio_icdf(p, cas::AbstractString, c::Real = 0; kw...) = PARQ[] === nothing ? ltratio_icdf_old(p, cas, c; kw...) : PARQ[](p, cas, c; kw...)
+"""the classical engine's quantile search as before the formula along parabolas (the router's choice with engine = :auto)"""
+function ltratio_icdf_old(p, cas::AbstractString, c::Real = 0; tol::Real = 1e-10, c0::Real = 0.0, g0::Real = 0.0, method::Symbol = :auto,
                       engine::Symbol = :auto, kw...)
     (engine === :general || ext_keywords(kw)) && return route(:icdf, engine, p, cas, c; tol, c0, g0, method, kw...)
     kw = ext_strip(kw)
@@ -2667,13 +2658,13 @@ function ltratio_icdf_(p, cas::AbstractString, c::Real, model::Int; tol::Real, c
         0 < pk < 1 || throw(ArgumentError("p must lie in (0, 1)"))
         x = mu + sd * sqrt(2) * erfinv(2pk - 1)
         lo = x - sd; hi = x + sd
-        while ltratio_cdf(lo, cas, c; c0, g0, method, kw...) > pk; lo -= 2(x - lo); end
-        while ltratio_cdf(hi, cas, c; c0, g0, method, kw...) < pk; hi += 2(hi - x); end
+        while ltratio_dist_old(2, lo, cas, c; c0, g0, method, kw...) > pk; lo -= 2(x - lo); end
+        while ltratio_dist_old(2, hi, cas, c; c0, g0, method, kw...) < pk; hi += 2(hi - x); end
         for _ in 1:60
             # (F and f from one evaluation where the rule gives the point to the general engine's paths, which return both
             # in one pass, `DFLimit.route_dist2`; otherwise two evaluations)
             Ff = ROUTE[] === nothing ? nothing : ROUTE[](:dist2, :auto, x, cas, c; c0, g0, method, kw...)
-            F, f = Ff === nothing ? (ltratio_cdf(x, cas, c; c0, g0, method, kw...), ltratio_pdf(x, cas, c; c0, g0, method, kw...)) : Ff
+            F, f = Ff === nothing ? (ltratio_dist_old(2, x, cas, c; c0, g0, method, kw...), ltratio_dist_old(1, x, cas, c; c0, g0, method, kw...)) : Ff
             F > pk ? (hi = x) : (lo = x)
             xn = x - (F - pk) / f
             (lo <= xn <= hi && isfinite(xn)) || (xn = (lo + hi) / 2)     # (a step below half an ulp lands on the end of the bracket: converged)

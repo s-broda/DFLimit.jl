@@ -3686,6 +3686,7 @@ function empty_caches!()
         empty!(LMCACHE); empty!(LMORDER)                        # (the providers of the line integral, DFDet_line.jl)
         empty!(VOLCACHE); empty!(VOLORDER)                      # (the volatility models and paths, DFDet_vol.jl)
     end
+    par_clear!()                                                # (the laws of the formula along parabolas, DFPar.jl)
     nothing
 end
 """the prepared design, cached by the coefficients"""
@@ -3888,7 +3889,7 @@ regression with a regressor local to unity at c0 = `predictive_c0(c, rho, b)`; m
 two lines with the normal component in the kernel) or :mixture (the normal average of the t-ratio's distribution
 function); rho in [-1, 1], rho = 1 this function as without it.
 """
-dist_cdf(D::Determ, xs::AbstractVector, c::Union{Real,AbstractVector{<:Real}} = 0.0; start::Symbol = :zero, gamma0::Real = 0.0, gls = nothing,
+dist_cdf_old(D::Determ, xs::AbstractVector, c::Union{Real,AbstractVector{<:Real}} = 0.0; start::Symbol = :zero, gamma0::Real = 0.0, gls = nothing,
          phi = nothing, hfac = nothing, verified::Bool = false, vtol::Real = 1e-9, rule::Symbol = :auto, kw...) =
     dist_eval(D, xs, c, 1, start, gamma0, gls, phi, hfac, verified, Float64(vtol); rule, kw...)
 """
@@ -3899,7 +3900,7 @@ is infinite at the tangency x = -sqrt(4 c0 a) of the parabola X(v) (a the shift 
 fixed start), and Inf is returned there (as by DFLimit); elsewhere it is continuous.  The keywords vol and rho as in
 `dist_cdf`.
 """
-dist_pdf(D::Determ, xs::AbstractVector, c::Union{Real,AbstractVector{<:Real}} = 0.0; start::Symbol = :zero, gamma0::Real = 0.0, gls = nothing,
+dist_pdf_old(D::Determ, xs::AbstractVector, c::Union{Real,AbstractVector{<:Real}} = 0.0; start::Symbol = :zero, gamma0::Real = 0.0, gls = nothing,
          phi = nothing, hfac = nothing, verified::Bool = false, vtol::Real = 1e-9, rule::Symbol = :auto, kw...) =
     dist_eval(D, xs, c, 2, start, gamma0, gls, phi, hfac, verified, Float64(vtol); rule, kw...)
 """the value of `dist_cdf` (which = 1) or `dist_pdf` (2): the non-finite points set (`nonfinite`), the finite ones by one
@@ -4101,7 +4102,7 @@ where that does not converge in 30 steps (or leaves the finite numbers), the saf
 and hfac as in `dist_cdf` (the search by the line integral: `line_quantile`); the keywords vol and rho (and c a vector with
 vol) as in `dist_cdf` (`ext_quantile`).
 """
-dist_quantile(D::Determ, p::Real, c::Union{Real,AbstractVector{<:Real}} = 0.0; kw...) = once_per_call(() -> dist_quantile_(D, p, c; kw...))::Float64
+dist_quantile_old(D::Determ, p::Real, c::Union{Real,AbstractVector{<:Real}} = 0.0; kw...) = once_per_call(() -> dist_quantile_(D, p, c; kw...))::Float64
 function dist_quantile_(D::Determ, p::Real, c; x0::Real = -2.0, tol::Real = 1e-9, start::Symbol = :zero,
                        gamma0::Real = 0.0, gls = nothing, phi = nothing, hfac = nothing, method::Symbol = :auto, rule::Symbol = :auto,
                        vol = nothing, rho::Real = 1.0, kw...)
@@ -4131,8 +4132,48 @@ function dist_quantile_(D::Determ, p::Real, c; x0::Real = -2.0, tol::Real = 1e-9
     FF(y) = (r = contour_eval(line_refined(CP, [y]; c0), [y]; kw..., n, ntail = nt); (r[1][1], r[2][1]))
     newton_safe(FF, p, x0, 1.0; tol)
 end
+dist_quantile_old(D::Determ, p::AbstractVector, c::Union{Real,AbstractVector{<:Real}} = 0.0; kw...) =
+    once_per_call(() -> Float64[dist_quantile_old(D, pk, c; kw...) for pk in p])
+
+"""
+    dist_cdf(D, xs, c = 0; c0 = 0, start = :zero, gamma0 = 0, gls = nothing, vol = nothing, rho = 1, verified = false, vtol = 1e-9) -> F
+
+The distribution function of the limit of the t-ratio, P(T <= x) at the points xs, for the design D (any deterministic
+terms, `detrend_first`), the local-to-unity parameter c (a vector with vol: one value for each regime), the null value
+c0 (T = (U - c0 V)/sqrt(V)), the start (:zero, :fixed with gamma0, :stationary), GLS detrending (gls = cbar < 0) and a
+variance path (vol = volpath(breaks, omega)), by the formula along parabolas (Gil-Pelaez for U - c0 V - x sqrt(V); the
+module DFPar): one rule for every design, c and c0.  c must be at most 12 (every element of a vector c): beyond, the
+transform is not resolved in double precision, and an ArgumentError is raised; with a fixed start (gamma0 != 0) c must be
+at most 3 (beyond, the table is not resolved for gamma0 of order one; an ArgumentError).  Where the method's table is left
+unresolved (a few fixed starts with a large |c gamma0|, and no deterministic terms above the unit root with c0 near c), the
+value is taken from the old engines by a fixed rule (the classical engine for a classical case, the general engine's
+inversion on paths otherwise), with a warning that names the case.  verified = true computes every value a second time by
+the old checked evaluation (the classical engine with verified = true for the classical cases DK, DU, DT, SK, SU, ST, DG,
+the general engine's checked inversion otherwise), warns where the two differ by more than vtol (the density: relative to
+max(1, f)) and returns the formula's values; where the old engines refuse the case, verified = true raises an
+ArgumentError.  A normal component (rho != 1; the covariate-augmented t-ratio, the predictive regression) is computed by
+the general engine as before (`dist_cdf_old`, whose keywords it takes).  The keywords engine and method were removed.
+The laws built are kept in a small cache (`empty_caches!` clears it); a vector xs goes over the threads.
+"""
+dist_cdf(D::Determ, xs::AbstractVector, c::Union{Real,AbstractVector{<:Real}} = 0.0; kw...) = par_dist("dist_cdf", 1, D, xs, c; kw...)
+"""
+    dist_pdf(D, xs, c = 0; c0, start, gamma0, gls, vol, rho, verified, vtol) -> f
+
+The density of the limit of the t-ratio, by the formula along parabolas, as `dist_cdf`.  For a design whose numerator has
+rank one (no deterministic terms, GLS detrending) with c0 > 0 the density is infinite at x* = -2 sqrt(lam c0) (lam = 1/2,
+or 1/2 + gamma0^2/2 with a fixed start), and Inf is returned there.
+"""
+dist_pdf(D::Determ, xs::AbstractVector, c::Union{Real,AbstractVector{<:Real}} = 0.0; kw...) = par_dist("dist_pdf", 2, D, xs, c; kw...)
+"""
+    dist_quantile(D, p, c = 0; x0 = -1.5, tol = 1e-11, c0, start, gamma0, gls, vol, rho, verified, vtol) -> x
+
+The p-quantile of the limit of the t-ratio (p may be a vector), by the formula along parabolas: a bracket by doubling
+steps from x0, then Newton's method safeguarded by bisection, to |dx| < tol.  verified = true checks F(x) = p by the old
+checked evaluation (as in `dist_cdf`).  The other keywords as in `dist_cdf`.
+"""
+dist_quantile(D::Determ, p::Real, c::Union{Real,AbstractVector{<:Real}} = 0.0; kw...) = par_quantile("dist_quantile", D, p, c; kw...)
 dist_quantile(D::Determ, p::AbstractVector, c::Union{Real,AbstractVector{<:Real}} = 0.0; kw...) =
-    once_per_call(() -> Float64[dist_quantile(D, pk, c; kw...) for pk in p])
+    Float64[par_quantile("dist_quantile", D, pk, c; kw...) for pk in p]
 
 # =====================================================================================================================
 # The coefficient statistic, moments, local power
@@ -4605,7 +4646,7 @@ function region_prob(D::Determ, bnd, c::Real = 0.0; kw...)
         return lin_cdf(D, [Float64(fld(:b))], Float64(fld(:a)), c; kw...)[1]
     elseif ty == "parabola"
         c0 = fld(:c0); c0 = c0 === nothing ? 0.0 : Float64(c0)
-        return dist_cdf(D, [Float64(fld(:x))], c; c0, kw...)[1]
+        return dist_cdf_old(D, [Float64(fld(:x))], c; c0, kw...)[1]
     elseif ty in ("wap", "fun")
         throw(ArgumentError("region_prob: the boundary type $ty is not available by the contour integral (its kernels are in closed form for boundaries quadratic in sqrt(V) only)"))
     end

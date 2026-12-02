@@ -1,5 +1,11 @@
 # Two engines
 
+> **The t-ratio's distribution no longer uses this.** `ltratio_cdf`, `ltratio_pdf`, `ltratio_icdf`, `dist_cdf`, `dist_pdf` and
+> `dist_quantile` compute by one method, the form along parabolas (README, "One method for the t-ratio's distribution");
+> they take no `method` or `engine`. What follows describes the two engines of versions up to 0.5.0, which now serve
+> the other functions, a normal component (`rho != 1`), `verified = true` and the few cases that the form along
+> parabolas hands on.
+
 The package holds two engines. The classical engine, `DFLimit.DFExact` (`src/DFExact.jl`), is that of the companion
 paper: the line and conditional integral representations for the three classical cases and case DG, and for a fixed
 start in cases DU, DT the contour integral (the inversion on paths of the lead paper, the integral over v in closed
@@ -19,7 +25,7 @@ the arguments (`DFExact.ROUTE`), and the rule `DFLimit.autoengine`.
 
 | call | computes |
 |---|---|
-| `ltratio_cdf(x, D, c = 0; c0, g0, start, gls, method, engine)`, `ltratio_pdf` | the t-ratio of any design D |
+| `ltratio_cdf(x, D, c = 0; c0, g0, start, gls, vol, verified)`, `ltratio_pdf` | the t-ratio of any design D |
 | `ltratio_icdf(p, D, c = 0; ...)`, `ltratio_mom(p, D, c = 0; ...)` | its quantiles and moments |
 | `coef_cdf(y, D, c = 0; ...)`, `coef_icdf(p, D, c = 0; ...)` | the coefficient statistic |
 | `adfmax_cdf(x, D, c = 0; start)`, `adfmax_pdf`, `adfmax_icdf` | ADFmax |
@@ -33,18 +39,9 @@ The design `D` is `trend(p)` (p = -1: no deterministic terms, 0: an intercept, 1
 `design_from_matrix(X)` (from the regressor matrix of a regression) or `detrend_first(D)` (the statistic that detrends
 first); the start is `g0` (a fixed start J(0) = g0) or `start = :stationary`, and `gls = cbar` GLS-detrends at abar =
 1 + cbar/n. A design that is a classical case is that case: `ltratio_cdf(x, trend(0), c)` is `ltratio_cdf(x, "DU",
-c)`, `trend(1)` with `start = :stationary` is case ST and with `gls = -13.5` case DG. The case strings keep the classical
-engine's checks of the arguments (the range of c, the region of the fixed start), as in 0.4.0; a design beyond them goes
-to the general engine. Every call takes the engine of `autoengine` (`engine = :auto`); `engine = :classical` forces the
-classical engine (an `ArgumentError` for a design it does not have) and `engine = :general` the general one (without the
-classical checks; `method` then names the general engine's representation, `:auto`, `:line` or `:paths`). A `method`
-other than `:auto`, `verified = true` and the classical engine's own keywords keep the classical engine for a case
-string. Where the general engine computes (a design the classical engine does not have, or `engine = :general`),
-`method` is the general engine's own: `:auto`, `:line` (the line integral with the explicit kernel) or `:paths` (the
-inversion on paths around the roots), see [Which engine](@ref); for a design that is a classical case `method = :line` is the
-classical line integral and `method = :paths` the general engine's paths, so that `ltratio_cdf(x, trend(2), c; method =
-:paths)` and `ltratio_icdf(p, trend(0), c; method = :paths)` force the paths and `ltratio_cdf(x, "DU", c; engine =
-:general, method = :line)` the general engine's line integral. The general engine is checked from c = -480 to 10, and
+c)`, `trend(1)` with `start = :stationary` is case ST and with `gls = -13.5` case DG. A case string and the design of the same case return the same values. For the functions that
+keep the engines (the coefficient statistic, the moments, ADFmax, the linear form, the regions and the power envelope) the rule
+`autoengine` and the keywords `engine` and `method` are as in 0.5.0. The general engine is checked from c = -480 to 10, and
 above the unit root, for the coefficient statistic, the moments and the t-ratio centred at the true value (c0 = c), up to c = 16 with
 deterministic terms (10 with them and a fixed start) and up to c = 20 without them (`DFLimit.DFDet.gen_cmax`): beyond, one
 root of its transform is of the
@@ -58,7 +55,7 @@ of the parabola, the rounding estimate and the end of the outer contour) comes a
 evaluates many times (the steps of a quantile search, the quantiles of a vector of probabilities, the normal average of
 `rho`; `DFDet.once_per_call`).
 
-The general engine's own functions are exported as well: `dist_cdf(D, xs, c; c0, start, gamma0, gls, method)`, `dist_pdf`,
+The general engine's own functions are exported as well: `dist_cdf(D, xs, c; c0, start, gamma0, gls, vol, verified)`, `dist_pdf`,
 `dist_quantile`, `dist_moments`, `coef_pdf`, `coef_quantile`, `coef_cdf_gp`, `lin_cdf`, `lin_pdf`, `lin_quantile`,
 `v_cdf`, `v_pdf`, `adfmax_quantile`, `region_prob`, `local_power`, `simulate_tratio`, `simulate_gls`, `simulate_first`
 and the designs; its `coef_cdf`, `adfmax_cdf`, `adfmax_pdf` and `power_envelope`, whose names are the classical

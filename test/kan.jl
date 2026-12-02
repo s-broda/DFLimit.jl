@@ -77,7 +77,7 @@ errm(f) = try; f(); ""; catch e; sprint(showerror, e); end
         # the error estimates, the options and the computation of before
         P, E = coef_cdf([-14.0, -5.0], "DU", -5; err = true)
         @test P == coef_cdf([-14.0, -5.0], "DU", -5) && all(0 .< E .< 1e-12)
-        @test coef_cdf(-14.0, "DU", -5; method = :engine) == coef_cdf(-14.0, "DU", -5; engine = :classical) == ltratio_cdf(0.0, "DU", -5; c0 = -14.0)
+        @test coef_cdf(-14.0, "DU", -5; method = :engine) == coef_cdf(-14.0, "DU", -5; engine = :classical) == DFLimit.DFExact.ltratio_dist_old(2, 0.0, "DU", -5; c0 = -14.0)
         @test coef_cdf(-14.0, "DU", -5; method = :inversion) == coef_cdf(-14.0, "DU", -5)
         @test coef_cdf(-14.0, trend(0), -5) == coef_cdf(-14.0, "DU", -5)
         @test isnan(coef_cdf(-14.0, "DU", -5; method = :engine, err = true)[2])
@@ -224,7 +224,7 @@ errm(f) = try; f(); ""; catch e; sprint(showerror, e); end
         # paths (and the continuation of before, within 1.7e-14 on the engine's grids)
         for (Dl, st, c) in ((trend(2), :zero, -5.0), (trend(4), :zero, 0.0), (trend(0), :stationary, -20.0), (detrend_first(trend(2)), :zero, 2.0))
             x = [-2.5, -1.0]
-            @test maximum(abs, dist_cdf(Dl, x, c; start = st, method = :line) - dist_cdf(Dl, x, c; start = st, method = :paths)) < 1e-10
+            @test maximum(abs, DFLimit.DFDet.dist_cdf_old(Dl, x, c; start = st, method = :line) - DFLimit.DFDet.dist_cdf_old(Dl, x, c; start = st, method = :paths)) < 1e-10
         end
         # the outer contour: roots and log P at single nodes against the continuation along the path
         Mo = G.startmodel(D, -5.0, :zero, 0.0, nothing); CP = G.cpath(Mo, -5.0)

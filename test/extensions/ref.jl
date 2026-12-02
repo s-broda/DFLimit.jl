@@ -87,7 +87,7 @@ errmsg(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * spr
         elseif tag == "rwarn"
             D, V, c, kw, k = rvar(v, 2)
             logger = Test.TestLogger(min_level = Base.CoreLogging.Warn)
-            F = Base.CoreLogging.with_logger(() -> dist_cdf(D, [num(v[k+1])], c; vol = V, c0 = num(v[k]), kw...), logger)
+            F = Base.CoreLogging.with_logger(() -> DD.dist_cdf_old(D, [num(v[k+1])], c; vol = V, c0 = num(v[k]), kw...), logger)   # (the general engine's warning)
             @test any(r -> occursin(join(v[findfirst(==("|"), v)+1:end], " "), r.message), logger.logs)
             @test abs(F[1] - num(v[k+2])) <= num(v[k+3])
         elseif tag == "cval"

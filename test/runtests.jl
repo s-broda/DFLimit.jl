@@ -65,8 +65,8 @@ end
     for p in readref("single_ref.txt")
         m, c, st, x, Fr, fr = num(p); cas = casecode(m, st)
         @testset "$cas c = $c x = $x" begin
-            @test ltratio_cdf(x, cas, c; method = :single) ≈ Fr atol = 1e-11
-            @test ltratio_pdf(x, cas, c; method = :single) ≈ fr rtol = 1e-9 atol = 1e-11
+            @test DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; method = :single) ≈ Fr atol = 1e-11
+            @test DFLimit.DFExact.ltratio_dist_old(1, x, cas, c; method = :single) ≈ fr rtol = 1e-9 atol = 1e-11
         end
     end
 end
@@ -75,8 +75,8 @@ end
     for p in readref("gen_ref.txt")
         m, c, c0, st, x, Fr, fr = num(p); cas = casecode(m, st)
         @testset "$cas c = $c c0 = $c0 x = $x" begin
-            @test ltratio_cdf(x, cas, c; c0, method = :single) ≈ Fr atol = 1e-11
-            @test ltratio_pdf(x, cas, c; c0, method = :single) ≈ fr rtol = 1e-9 atol = 1e-11
+            @test DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; c0, method = :single) ≈ Fr atol = 1e-11
+            @test DFLimit.DFExact.ltratio_dist_old(1, x, cas, c; c0, method = :single) ≈ fr rtol = 1e-9 atol = 1e-11
         end
     end
 end
@@ -85,8 +85,8 @@ end
     for p in readref("fixed_ref.txt")
         m, c, c0, g0, st, x, Fr, fr = num(p); cas = casecode(m, st)
         @testset "$cas c = $c c0 = $c0 g0 = $g0 x = $x" begin
-            @test ltratio_cdf(x, cas, c; c0, g0, method = :single) ≈ Fr atol = 1e-11
-            @test ltratio_pdf(x, cas, c; c0, g0, method = :single) ≈ fr rtol = 1e-9 atol = 1e-11
+            @test DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; c0, g0, method = :single) ≈ Fr atol = 1e-11
+            @test DFLimit.DFExact.ltratio_dist_old(1, x, cas, c; c0, g0, method = :single) ≈ fr rtol = 1e-9 atol = 1e-11
         end
     end
 end
@@ -98,16 +98,16 @@ end
         m, c, c0, g0, x, Fr, fr, eF, ef = num(p); cas = casecode(m, 0)
         @testset "$cas c = $c c0 = $c0 g0 = $g0 x = $x" begin
             # verified: the stored values (the checked computation); the default (one evaluation) within 5e-9
-            F = nowarn(() -> ltratio_cdf(x, cas, c; c0, g0, method = :contour, verified = true)); f = nowarn(() -> ltratio_pdf(x, cas, c; c0, g0, method = :contour, verified = true))
+            F = nowarn(() -> DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; c0, g0, method = :contour, verified = true)); f = nowarn(() -> DFLimit.DFExact.ltratio_dist_old(1, x, cas, c; c0, g0, method = :contour, verified = true))
             @test F ≈ Fr atol = max(1e-12, eF)
             @test f ≈ fr atol = max(1e-12, ef)
-            (F >= 1e-3 && f >= 1e-3) && @test ltratio_cdf(x, cas, c; c0, g0, verified = true) == F
-            @test ltratio_cdf(x, cas, c; c0, g0, method = :contour) ≈ Fr atol = 5e-9
-            @test ltratio_pdf(x, cas, c; c0, g0, method = :contour) ≈ fr atol = 5e-9
+            (F >= 1e-3 && f >= 1e-3) && @test DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; c0, g0, verified = true) == F   # (the classical engine's verified)
+            @test DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; c0, g0, method = :contour) ≈ Fr atol = 5e-9
+            @test DFLimit.DFExact.ltratio_dist_old(1, x, cas, c; c0, g0, method = :contour) ≈ fr atol = 5e-9
         end
     end
-    @test errmsg(() -> ltratio_cdf(-2.0, "DK", -5; g0 = 1, method = :contour)) == D.CONTOUR_MSG
-    @test errmsg(() -> ltratio_cdf(-2.0, "DU", -5; method = :contour)) == D.CONTOUR_MSG
+    @test errmsg(() -> DFLimit.DFExact.ltratio_dist_old(2, -2.0, "DK", -5; g0 = 1, method = :contour)) == D.CONTOUR_MSG
+    @test errmsg(() -> DFLimit.DFExact.ltratio_dist_old(2, -2.0, "DU", -5; method = :contour)) == D.CONTOUR_MSG
 end
 
 # the C engine's criterion for the conditional integral with verified = true: F to 1e-10, f to 1e-8 relative or 1e-10
@@ -117,18 +117,18 @@ end
     for p in readref("dbl_ref.txt")
         m, c, c0, g0, st, x, Fr, fr = num(p); cas = casecode(m, st)
         @testset "$cas c = $c c0 = $c0 g0 = $g0 x = $x" begin
-            @test nowarn(() -> ltratio_cdf(x, cas, c; c0, g0, method = :double, verified = true)) ≈ Fr atol = 1e-10
-            @test nowarn(() -> ltratio_pdf(x, cas, c; c0, g0, method = :double, verified = true)) ≈ fr rtol = 1e-8 atol = 1e-10
+            @test nowarn(() -> DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; c0, g0, method = :double, verified = true)) ≈ Fr atol = 1e-10
+            @test nowarn(() -> DFLimit.DFExact.ltratio_dist_old(1, x, cas, c; c0, g0, method = :double, verified = true)) ≈ fr rtol = 1e-8 atol = 1e-10
             if D.brittle_msg(Int(m), st == 1, c, c0, g0, Set([:double])) === nothing
-                @test ltratio_cdf(x, cas, c; c0, g0, method = :double) ≈ Fr atol = 5e-7
-                @test ltratio_pdf(x, cas, c; c0, g0, method = :double) ≈ fr rtol = 1e-6 atol = 1e-5
+                @test DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; c0, g0, method = :double) ≈ Fr atol = 5e-7
+                @test DFLimit.DFExact.ltratio_dist_old(1, x, cas, c; c0, g0, method = :double) ≈ fr rtol = 1e-6 atol = 1e-5
             end
         end
     end
     x = [-3.0, -1.5, 0.5]                                   # the two representations, and the names :line, :conditional
-    @test ltratio_cdf(x, "DU", -2; method = :line) == ltratio_cdf(x, "DU", -2; method = :single)
-    @test ltratio_cdf(x, "DU", -2; method = :conditional) == ltratio_cdf(x, "DU", -2; method = :double)
-    @test ltratio_cdf(x, "DU", -2; method = :line) ≈ ltratio_cdf(x, "DU", -2; method = :conditional) atol = 1e-10
+    @test DFLimit.DFExact.ltratio_dist_old(2, x, "DU", -2; method = :line) == DFLimit.DFExact.ltratio_dist_old(2, x, "DU", -2; method = :single)
+    @test DFLimit.DFExact.ltratio_dist_old(2, x, "DU", -2; method = :conditional) == DFLimit.DFExact.ltratio_dist_old(2, x, "DU", -2; method = :double)
+    @test DFLimit.DFExact.ltratio_dist_old(2, x, "DU", -2; method = :line) ≈ DFLimit.DFExact.ltratio_dist_old(2, x, "DU", -2; method = :conditional) atol = 1e-10
 end
 
 # the rules of one evaluation of the classical engine's contour integral (ctr_rule) and conditional integral (cond_rule),
@@ -161,23 +161,24 @@ end
                                       ("DK", -10.0, -5.0, 0.0, -2.0, 0.16726497409337868, 0.3125724838563969),
                                       ("DT", -5.0, 0.0, 2.0, -3.0, 0.28899703887072636, 0.4636733678782745),
                                       ("SU", -5.0, -5.0, 0.0, -1.0, 0.44272919976045844, 0.4264723317698583))
-        @test ltratio_cdf(x, cas, c; c0, g0, verified = true) ≈ F atol = 1e-14
-        @test ltratio_pdf(x, cas, c; c0, g0, verified = true) ≈ f atol = 1e-14
+        @test DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; c0, g0, verified = true) ≈ F atol = 1e-14   # (the classical engine's verified)
+        @test DFLimit.DFExact.ltratio_dist_old(1, x, cas, c; c0, g0, verified = true) ≈ f atol = 1e-14
+        @test ltratio_cdf(x, cas, c; c0, g0, verified = true) ≈ F atol = 1e-9                           # (the formula, checked)
         @test ltratio_cdf(x, cas, c; c0, g0) ≈ F atol = 1e-9
         @test ltratio_pdf(x, cas, c; c0, g0) ≈ f atol = 1e-9
     end
-    @test_logs (:warn, r"one evaluation") ltratio_cdf(-3.0, "DU", -5; c0 = 2.0, method = :double)
-    @test_logs (:warn, r"one evaluation") ltratio_cdf(-5.0, "DU", -20; c0 = 2.0, g0 = 0.5)
-    @test_logs (:warn, r"one evaluation") ltratio_icdf([0.05, 0.5], "DU", -20; c0 = 2.0, g0 = 0.5)
+    @test_logs (:warn, r"one evaluation") DFLimit.DFExact.ltratio_dist_old(2, -3.0, "DU", -5; c0 = 2.0, method = :double)
+    @test_logs (:warn, r"one evaluation") DFLimit.DFExact.ltratio_dist_old(2, -5.0, "DU", -20; c0 = 2.0, g0 = 0.5)
+    @test_logs (:warn, r"one evaluation") DFLimit.DFExact.ltratio_icdf_old([0.05, 0.5], "DU", -20; c0 = 2.0, g0 = 0.5)
     @test_logs min_level = Logging.Warn ltratio_cdf(-3.0, "DU", -5; c0 = 2.0)
-    @test_logs min_level = Logging.Warn ltratio_cdf(-3.0, "DU", -5; c0 = 2.0, method = :double, verified = true)
+    @test_logs min_level = Logging.Warn DFLimit.DFExact.ltratio_dist_old(2, -3.0, "DU", -5; c0 = 2.0, method = :double, verified = true)
     @test_logs min_level = Logging.Warn ltratio_cdf(-2.0, "DU", -5; g0 = 1.5)
     # (the failing contour integral gives 1.2e44 here: the warning, then the error of the final check, cdf_range_check)
-    e = @test_logs (:warn, r"contour integral by one evaluation fails") (try; ltratio_cdf(-8.4, "DU", 2; c0 = 5.0, g0 = 1.5, method = :contour); catch err; err; end)
+    e = @test_logs (:warn, r"contour integral by one evaluation fails") (try; DFLimit.DFExact.ltratio_dist_old(2, -8.4, "DU", 2; c0 = 5.0, g0 = 1.5, method = :contour); catch err; err; end)
     @test e isa ErrorException && occursin("ltratio_cdf: case DU, c = 2, c0 = 5.0, g0 = 1.5, x = -8.4: the computed distribution function is", e.msg)
     # case DU with a fixed start, c0 > 3 at c > 1.5: the contour integral fails there, :auto takes the conditional integral
     Fa = @test_logs min_level = Logging.Warn ltratio_cdf(-8.4075, "DU", 2; c0 = 5.0, g0 = 1.5)
-    @test Fa ≈ ltratio_cdf(-8.4075, "DU", 2; c0 = 5.0, g0 = 1.5, method = :double, verified = true) atol = 1e-9
+    @test Fa ≈ DFLimit.DFExact.ltratio_dist_old(2, -8.4075, "DU", 2; c0 = 5.0, g0 = 1.5, method = :double, verified = true) atol = 1e-9
 end
 
 @testset "the line integral at every finite point" begin
@@ -217,9 +218,9 @@ end
     # c0 = 3, off by 2.1e-8 in case DU and 4.2e-8 in case DT: below c = -20 (DFExact.DOUBLE_C0POS_CMAX) a zero start with
     # c0 > 0 takes the line integral with verified = true as well)
     for cas in ("DU", "DT")
-        xs = ltratio_icdf([0.001, 0.01, 0.5, 0.99], cas, -100; c0 = 3.0, engine = :classical)
-        Fv = ltratio_cdf(xs, cas, -100; c0 = 3.0, verified = true, engine = :classical)
-        @test maximum(abs, Fv .- ltratio_cdf(xs, cas, -100; c0 = 3.0, method = :single, engine = :classical)) < 1e-11
+        xs = DFLimit.DFExact.ltratio_icdf_old([0.001, 0.01, 0.5, 0.99], cas, -100; c0 = 3.0, engine = :classical)
+        Fv = DFLimit.DFExact.ltratio_dist_old(2, xs, cas, -100; c0 = 3.0, verified = true, engine = :classical)
+        @test maximum(abs, Fv .- DFLimit.DFExact.ltratio_dist_old(2, xs, cas, -100; c0 = 3.0, method = :single, engine = :classical)) < 1e-11
         @test maximum(abs, Fv .- dist_cdf(trend(cas == "DU" ? 0 : 1), xs, -100.0; c0 = 3.0, verified = true)) < 1e-10
     end
     @test D.automethod_verified(2, false, -100.0, 3.0, 0.0, -5.0) == :single && D.automethod_verified(3, false, -21.0, 2.0, 0.0, -5.0) == :single
@@ -242,10 +243,10 @@ end
     # case SU at c = -1, c0 = 2 and the general engine's checked one lies between; F agrees to 4e-11 there)
     xs = [-3.5, -2.5, 0.5]
     for (cas, c, c0) in (("SU", -5.0, -2.0), ("ST", -10.0, -10.0), ("SU", -1.0, 2.0))
-        F = ltratio_cdf(xs, cas, c; c0, engine = :classical)
-        @test F == ltratio_cdf(xs, cas, c; c0, method = :single, engine = :classical)
-        @test maximum(abs, F .- ltratio_cdf(xs, cas, c; c0, method = :double, engine = :classical)) < 1e-10
-        @test maximum(abs, ltratio_pdf(xs, cas, c; c0, engine = :classical) .- ltratio_pdf(xs, cas, c; c0, method = :double, engine = :classical)) < 1e-10
+        F = DFLimit.DFExact.ltratio_dist_old(2, xs, cas, c; c0, engine = :classical)
+        @test F == DFLimit.DFExact.ltratio_dist_old(2, xs, cas, c; c0, method = :single, engine = :classical)
+        @test maximum(abs, F .- DFLimit.DFExact.ltratio_dist_old(2, xs, cas, c; c0, method = :double, engine = :classical)) < 1e-10
+        @test maximum(abs, DFLimit.DFExact.ltratio_dist_old(1, xs, cas, c; c0, engine = :classical) .- DFLimit.DFExact.ltratio_dist_old(1, xs, cas, c; c0, method = :double, engine = :classical)) < 1e-10
     end
 end
 
@@ -264,8 +265,8 @@ end
         cas = String(p[2])
         if p[1] == "val"
             c, c0, z, x, Fr, fr = num(p[3:8])
-            @test ltratio_cdf(x, cas, c; c0, method = :single) ≈ Fr atol = 1e-11
-            @test ltratio_pdf(x, cas, c; c0, method = :single) ≈ fr atol = 1e-11
+            @test DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; c0, method = :single) ≈ Fr atol = 1e-11
+            @test DFLimit.DFExact.ltratio_dist_old(1, x, cas, c; c0, method = :single) ≈ fr atol = 1e-11
             @test ltratio_cdf(x, cas, c; c0) ≈ Fr atol = 1e-10
             @test ltratio_pdf(x, cas, c; c0) ≈ fr atol = 1e-10
         elseif p[1] == "mom"
@@ -358,9 +359,9 @@ end
     end
     @test ltratio_region((type = "line", a = -3.5, b = -0.2639), "DK", 0) ≈ 0.049996781931320872 atol = 1e-12
     @test ltratio_region((type = "wap", k = 3.6658, omega = 10), "DK", -10) ≈ 0.75806440265373276 atol = 1e-12
-    @test ltratio_region((type = "parabola", x = -1.94087), "DK", -7) ≈ ltratio_cdf(-1.94087, "DK", -7; method = :single) atol = 1e-11
+    @test ltratio_region((type = "parabola", x = -1.94087), "DK", -7) ≈ DFLimit.DFExact.ltratio_dist_old(2, -1.94087, "DK", -7; method = :single) atol = 1e-11
     # a function g (check_applications.jl holds the general boundaries to 1e-10)
-    @test ltratio_region((type = "fun", g = v -> -1.94087 * sqrt(v)), "DK", -7) ≈ ltratio_cdf(-1.94087, "DK", -7; method = :single) atol = 1e-10
+    @test ltratio_region((type = "fun", g = v -> -1.94087 * sqrt(v)), "DK", -7) ≈ DFLimit.DFExact.ltratio_dist_old(2, -1.94087, "DK", -7; method = :single) atol = 1e-10
     @test ltratio_lincdf(-0.2639, -3.5, "DK", 0) ≈ 0.049996781931325174 atol = 1e-12
     E = power_envelope([-7.0, 0.0])
     @test E[1] ≈ 0.49940198281562 atol = 1e-10     # (was 0.49940198260314117, the classical value with the critical value bisected to 1e-9; the merged default, the general engine, gives the classical construction with the critical value to 1e-14 to 8e-13)
@@ -417,11 +418,11 @@ end
     x = [-2.0, 0.0]
     try
         D.NWORKERS[] = 1
-        F1 = ltratio_cdf(x, "DT", -3); f1 = ltratio_pdf(x, "DK", -3); Fd1 = ltratio_cdf(x, "SU", -3; method = :double)
+        F1 = ltratio_cdf(x, "DT", -3); f1 = ltratio_pdf(x, "DK", -3); Fd1 = DFLimit.DFExact.ltratio_dist_old(2, x, "SU", -3; method = :double)
         D.NWORKERS[] = max(nw, 3)
         @test ltratio_cdf(x, "DT", -3) ≈ F1 rtol = 1e-14
         @test ltratio_pdf(x, "DK", -3) ≈ f1 rtol = 1e-14
-        @test ltratio_cdf(x, "SU", -3; method = :double) ≈ Fd1 rtol = 1e-14
+        @test DFLimit.DFExact.ltratio_dist_old(2, x, "SU", -3; method = :double) ≈ Fd1 rtol = 1e-14
     finally
         D.NWORKERS[] = nw
     end
@@ -429,24 +430,24 @@ end
 
 # the argument errors (quickcheck.jl, sections 12, 16 and 18, and the R package's interface tests)
 @testset "argument errors" begin
-    @test errmsg(() -> ltratio_cdf(0, "DU", -600)) == D.CMIN_MSG
-    @test errmsg(() -> ltratio_pdf(-20.0, "SK", -700)) == D.CMIN_MSG
+    @test occursin("c must be at least -550", errmsg(() -> ltratio_cdf(0, "DU", -600)))
+    @test occursin("c must be at least -550", errmsg(() -> ltratio_pdf(-20.0, "SK", -700)))
     @test errmsg(() -> ltratio_mom(2, "DT", -551)) == D.CMIN_MSG
-    @test errmsg(() -> ltratio_icdf(0.05, "DG", -551)) == D.CMIN_MSG
+    @test occursin("c must be at least -550", errmsg(() -> ltratio_icdf(0.05, "DG", -551)))
     @test errmsg(() -> ltratio_cdf(-17.0, "DU", -550)) == ""
-    @test errmsg(() -> ltratio_cdf(-2.0, "DK", 0; g0 = 2.5)) == D.FIXED_MSG
-    @test errmsg(() -> ltratio_pdf(-2.0, "DU", -10; g0 = 2)) == D.FIXED_MSG
-    @test errmsg(() -> ltratio_cdf(-9.0, "DT", -110; g0 = 0.5)) == D.FIXED_MSG
+    @test errmsg(() -> D.ltratio_dist_old(2, -2.0, "DK", 0; g0 = 2.5)) == D.FIXED_MSG     # (the classical engine's checked range)
+    @test errmsg(() -> D.ltratio_dist_old(1, -2.0, "DU", -10; g0 = 2)) == D.FIXED_MSG
+    @test errmsg(() -> D.ltratio_dist_old(2, -9.0, "DT", -110; g0 = 0.5)) == D.FIXED_MSG
     @test errmsg(() -> ltratio_mom(2, "DU", 3; g0 = 1)) == D.FIXED_MSG
-    @test errmsg(() -> ltratio_cdf(0, "SU", 1)) == D.STAT_MSG
+    @test occursin("requires c <= -1e-4", errmsg(() -> ltratio_cdf(0, "SU", 1)))
     @test occursin("applies to cases DK, DU, DT", errmsg(() -> ltratio_cdf(0, "SU", -5; g0 = 1)))
     @test occursin("not available for case DG", errmsg(() -> ltratio_mom(2, "DG")))
-    @test occursin("line integral representation only", errmsg(() -> ltratio_cdf(0, "DG"; method = :double)))
+    @test occursin("line integral representation only", errmsg(() -> DFLimit.DFExact.ltratio_dist_old(2, 0, "DG"; method = :double)))
     @test occursin("(0, 1)", errmsg(() -> ltratio_icdf(1, "DU")))
     @test occursin("finite real scalar", errmsg(() -> ltratio_cdf(0, "DU", NaN)))
     @test occursin("finite real scalar", errmsg(() -> ltratio_cdf(0, "DU", 0; c0 = Inf)))
     @test occursin("the case must be", errmsg(() -> ltratio_cdf(0, "XX")))
-    @test occursin("method must be", errmsg(() -> ltratio_cdf(0, "DU"; method = :fast)))
+    @test occursin("method must be", errmsg(() -> DFLimit.DFExact.ltratio_dist_old(2, 0, "DU"; method = :fast)))
     @test occursin("positive integer", errmsg(() -> ltratio_mom(0, "DU")))
     @test occursin("the case must be one of DU, DT, SU, ST", errmsg(() -> adfmax_cdf(0, "DK")))
     @test errmsg(() -> adfmax_cdf(0, "SU", 1)) == D.STAT_MSG
@@ -462,9 +463,11 @@ end
 
 @testset "stationary start near the unit root" begin
     # for c > -1e-4 the engine refuses (CSTAT, STAT_MSG): the variance -1/(2c) of the start is too large for the quadrature
-    for f in (() -> ltratio_cdf(-1.94087, "SK", -9e-5), () -> ltratio_pdf(-2.0, "SU", -9e-5), () -> ltratio_mom(2, "ST", -9e-5),
-              () -> ltratio_icdf(0.05, "SK", -9e-5), () -> coef_cdf(-8.039, "SK", -9e-5), () -> adfmax_cdf(-2.4, "SU", -9e-5))
+    for f in (() -> ltratio_mom(2, "ST", -9e-5), () -> coef_cdf(-8.039, "SK", -9e-5), () -> adfmax_cdf(-2.4, "SU", -9e-5))
         @test errmsg(f) == D.STAT_MSG
+    end
+    for f in (() -> ltratio_cdf(-1.94087, "SK", -9e-5), () -> ltratio_pdf(-2.0, "SU", -9e-5), () -> ltratio_icdf(0.05, "SK", -9e-5))
+        @test occursin("requires c <= -1e-4", errmsg(f))                      # (the formula keeps the bound)
     end
     # at c = -1e-4 (test/engine/quickcheck.jl, section 18b), and the two errors fixed in November 2026: the batched
     # distribution function of case SK at tau < 1 and the lower end of the conditional integral with a stationary start
@@ -490,12 +493,12 @@ footprint() = Sys.isapple() ? (buf = zeros(UInt8, 96); ccall(:proc_pid_rusage, C
     @test D.pathtoolarge(try; D.rule(D.RULEMAX + 1); catch e; e; end) isa D.PathTooLarge
     f0 = footprint()
     for (x, Fr) in ((200.0, 0.5122687264383423), (300.0, 0.7020412425838507), (403.7, 0.838656678280211))
-        r = Ref(NaN); a = @allocated (r[] = ltratio_cdf(x, "DT", 7.0))
+        r = Ref(NaN); a = @allocated (r[] = D.ltratio_dist_old(2, x, "DT", 7.0))   # (the classical engine's rules)
         @test r[] ≈ Fr atol = 1e-12
         @test a < 0.3 * 2^30                                        # (0.42 GB at x = 200 before; 3 GB at 403.7)
     end
-    @test ltratio_cdf(751.0, "DT", 7.0) ≈ 0.990823749760809 atol = 1e-12   # (the C engine segfaults here; more than 5 GB before)
-    @test ltratio_pdf(751.0, "DT", 7.0) ≈ 9.2924954e-5 rtol = 1e-6
+    @test D.ltratio_dist_old(2, 751.0, "DT", 7.0) ≈ 0.990823749760809 atol = 1e-12   # (the C engine segfaults here; more than 5 GB before)
+    @test D.ltratio_dist_old(1, 751.0, "DT", 7.0) ≈ 9.2924954e-5 rtol = 1e-6
     @test footprint() - f0 < 0.3 * 2^30
     # the neighbour of call 2 by the line integral itself (12 GB and 47 GB allocated before)
     for (x, Fr) in ((0.5, 0.780675601976397), (1.0, 0.893885483036904))
@@ -505,17 +508,17 @@ footprint() = Sys.isapple() ? (buf = zeros(UInt8, 96); ccall(:proc_pid_rusage, C
     end
     # call 2: x <= 0 by the line integral, x > 0 by the conditional integral, which flags some of them (a warning)
     f0 = footprint()
-    F = @test_logs (:warn, r"the conditional integral that takes these points flags") match_mode = :any ltratio_cdf([-1.0, 0.05, 0.5, 1.0, 1.5], "SK", -1e-4; c0 = -1e-4)
+    F = @test_logs (:warn, r"the conditional integral that takes these points flags") match_mode = :any D.ltratio_dist_old(2, [-1.0, 0.05, 0.5, 1.0, 1.5], "SK", -1e-4; c0 = -1e-4)
     @test F ≈ [0.1666135587511895, 0.531233538152, 0.700742367308, 0.847290600876, 0.936188673511] atol = 1e-6
     @test footprint() - f0 < 0.5 * 2^30
     # a path beyond the bounds: the engine refuses it before evaluating it, the user-level functions name the arguments
-    e = errmsg(() -> ltratio_cdf(1.0, "SK", -1e-4; c0 = -1e-4, method = :single))
+    e = errmsg(() -> DFLimit.DFExact.ltratio_dist_old(2, 1.0, "SK", -1e-4; c0 = -1e-4, method = :single))
     @test occursin("the line integral needs more nodes than the engine allows", e) && occursin("c0 = -0.0001, x = 1.0", e)
-    @test occursin("at large x above the unit root", errmsg(() -> ltratio_cdf(751.0, "DT", 7.0; method = :single)))
+    @test occursin("at large x above the unit root", errmsg(() -> DFLimit.DFExact.ltratio_dist_old(2, 751.0, "DT", 7.0; method = :single)))
     @test D.pathtoolarge(try; D.cdf(1.0, 1; c = -1e-4, c0 = -1e-4, start = :stationary); catch e; e; end) isa D.PathTooLarge
     nm = D.NODEMAX[]; D.NODEMAX[] = 1000
     try
-        @test occursin("case DG has the line integral representation only", errmsg(() -> ltratio_cdf(0.5, "DG", -1.0; c0 = -0.01)))
+        @test occursin("case DG has the line integral representation only", errmsg(() -> D.ltratio_dist_old(2, 0.5, "DG", -1.0; c0 = -0.01)))
         @test ltratio_cdf(0.5, "DK", 0.0; c0 = -0.01) ≈ 0.821459268187 atol = 1e-11    # (routed: the conditional integral)
     finally
         D.NODEMAX[] = nm
@@ -535,7 +538,7 @@ end
     @test ltratio_cdf(0.5, "DK", 0; c0 = -0.01, g0 = 1) ≈ 0.798334456036 atol = 1e-10     # (was off by 7e-8)
     @test ltratio_cdf(1.5, "DK", 2; c0 = -0.01, g0 = 1) ≈ 0.086764388544 atol = 1e-10     # (was off by 3e-3)
     @test ltratio_cdf(0.5, "DK", 0; c0 = -0.01, g0 = 2) ≈ 0.755768817096 atol = 1e-10
-    @test ltratio_cdf(1.5, "DU", 2; c0 = -0.01, g0 = 1, method = :single) ≈ 0.207535597435 atol = 1e-10   # (was -5e29)
+    @test DFLimit.DFExact.ltratio_dist_old(2, 1.5, "DU", 2; c0 = -0.01, g0 = 1, method = :single) ≈ 0.207535597435 atol = 1e-10   # (was -5e29)
 end
 
 # The upper tail above the unit root (November 23, 2026).  Case DK with c0 != c: beyond the line integral's bound (large x
@@ -553,31 +556,31 @@ end
                           # (c0 > c, the lower tail: the line integral was off by 4.2e-4 and 5.5e-5)
                           (10.0, 10.5, -200.0, 0.716459029660), (7.0, 9.0, -300.0, 0.055488840603))
         @test ltratio_cdf(x, "DK", c; c0) ≈ F atol = 1e-10
-        @test ltratio_cdf(x, "DK", c; c0, engine = :classical) ≈ F atol = 1e-10
+        @test DFLimit.DFExact.ltratio_dist_old(2, x, "DK", c; c0, engine = :classical) ≈ F atol = 1e-10
     end
-    @test ltratio_cdf(1e3, "DK", 10; c0 = 9, engine = :general) ≈ 0.636120922790 atol = 1e-10
-    @test ltratio_cdf(3e3, "DK", 10; c0 = 9, engine = :general) ≈ 0.993550212928 atol = 1e-10
-    @test abs(ltratio_cdf(1e4, "DK", 10; c0 = 9, engine = :general) - 1) < 1e-12     # (was 1.0000000112)
+    @test DFLimit.DFExact.ltratio_dist_old(2, 1e3, "DK", 10; c0 = 9, engine = :general) ≈ 0.636120922790 atol = 1e-10
+    @test DFLimit.DFExact.ltratio_dist_old(2, 3e3, "DK", 10; c0 = 9, engine = :general) ≈ 0.993550212928 atol = 1e-10
+    @test abs(DFLimit.DFExact.ltratio_dist_old(2, 1e4, "DK", 10; c0 = 9, engine = :general) - 1) < 1e-12     # (was 1.0000000112)
     @test ltratio_cdf([1e5, 1e6], "DK", 10; c0 = 2) ≈ [1.0, 1.0] atol = 1e-12        # (was 0.51, 0.47)
     # the density beyond the bound: the conditional integral with its checks, within 4e-15 relative of the general engine
-    @test ltratio_pdf(1e4, "DK", 10; c0 = 2) ≈ ltratio_pdf(1e4, "DK", 10; c0 = 2, engine = :general) rtol = 1e-9
+    @test ltratio_pdf(1e4, "DK", 10; c0 = 2) ≈ DFLimit.DFExact.ltratio_dist_old(1, 1e4, "DK", 10; c0 = 2, engine = :general) rtol = 1e-9
     # above c = 14 refused, with the arguments and the region
     for e in (:auto, :classical)
-        m = errmsg(() -> ltratio_cdf(1e7, "DK", 16; c0 = 2, engine = e))
+        m = errmsg(() -> DFLimit.DFExact.ltratio_dist_old(2, 1e7, "DK", 16; c0 = 2, engine = e))
         @test occursin("c = 16.0, c0 = 2.0, x = 1.0e7", m) && occursin("computes for c <= 14.0 only", m)
     end
-    @test occursin("computes for c <= 14.0 only", errmsg(() -> ltratio_pdf(1e7, "DK", 16; c0 = 2)))
-    @test occursin("computes for c <= 14.0 only", errmsg(() -> ltratio_cdf(1e7, "DK", 16; c0 = -2, verified = true)))   # (the rule's :double)
+    @test occursin("the distribution is computed for c <= 12", errmsg(() -> ltratio_pdf(1e7, "DK", 16; c0 = 2)))
+    @test occursin("the distribution is computed for c <= 12", errmsg(() -> ltratio_cdf(1e7, "DK", 16; c0 = -2, verified = true)))
     # cases DU, DT far above the unit root: at x > 300 the conditional integral as route_double gives it (the line integral
     # took some 2 GB at c = 16, c0 = 0, x = 1.3e6 and more than 8 GB at 4.4e6), against the large-c law t ~ c |J(1)|
     # sqrt(k) (scratch/fut/check_asym.jl; within 8.9e-8 and 2.1e-8 here, the law itself good to about 1e-7)
-    @test ltratio_cdf(4.07e5, "DU", 13; c0 = 0) ≈ 0.9545202704 atol = 1e-6
-    @test ltratio_cdf(4.766e5, "DT", 13; c0 = 0) ≈ 0.9973023556 atol = 1e-6
-    @test occursin("computes for c <= 14.0 only", errmsg(() -> ltratio_cdf(4.4e6, "DT", 16)))
-    @test occursin("computes for c <= 14.0 only", errmsg(() -> ltratio_cdf(4.4e6, "DU", 16; c0 = -2)))
-    @test ltratio_cdf(0.5, "DK", 16; c0 = 16) ≈ ltratio_cdf(0.5, "DK", 16; c0 = 16, method = :single)   # (c0 = c: the line integral)
+    @test D.ltratio_dist_old(2, 4.07e5, "DU", 13; c0 = 0) ≈ 0.9545202704 atol = 1e-6
+    @test D.ltratio_dist_old(2, 4.766e5, "DT", 13; c0 = 0) ≈ 0.9973023556 atol = 1e-6
+    @test occursin("the distribution is computed for c <= 12", errmsg(() -> ltratio_cdf(4.4e6, "DT", 16)))
+    @test occursin("the distribution is computed for c <= 12", errmsg(() -> ltratio_cdf(4.4e6, "DU", 16; c0 = -2)))
+    @test D.ltratio_dist_old(2, 0.5, "DK", 16; c0 = 16) ≈ D.ltratio_dist_old(2, 0.5, "DK", 16; c0 = 16, method = :single)   # (c0 = c: the line integral; the public functions refuse c > 12)
     # cases DU, DT keep one evaluation where the checked conditional integral flags (the general engine agrees)
-    @test ltratio_cdf(3304.0, "DU", 10; c0 = 0) ≈ ltratio_cdf(3304.0, "DU", 10; c0 = 0, engine = :general) atol = 1e-10
+    @test ltratio_cdf(3304.0, "DU", 10; c0 = 0) ≈ DFLimit.DFExact.ltratio_dist_old(2, 3304.0, "DU", 10; c0 = 0, engine = :general) atol = 1e-10
     # the final check of a distribution function: outside [0, 1] by more than 1e-8 an error that names the call
     @test D.cdf_range_check("ltratio_cdf", "case DK, c = 1", [0.5, 1.0], [0.3, 1 + 5e-9]) == [0.3, 1 + 5e-9]
     m = try; D.cdf_range_check("ltratio_cdf", "case DK, c = 1", [0.5, 1.0], [0.3, 1 + 2e-8]); ""; catch e; sprint(showerror, e); end
@@ -603,6 +606,7 @@ end
     @test (Base.include(Module(), joinpath(@__DIR__, f)); true)
 end
 Base.include(Module(), joinpath(@__DIR__, "general", "line.jl"))   # the line integral of the general designs of rank one or two
+Base.include(Module(), joinpath(@__DIR__, "parabola.jl"))          # the t-ratio's distribution functions on the formula along parabolas
 # the extensions of the limit: volatility and persistence regimes, a normal component (covariates, the predictive
 # regression), seasonal unit roots; the reference values of the ports (test/ref/ext_ref.txt, dev/ext_ref.jl); and the
 # regimes with GLS detrending, detrending first and a normal or fixed start against the prototype of the lead paper
@@ -628,7 +632,7 @@ Base.include(Module(), joinpath(@__DIR__, "kan.jl"))               # the devices
         @test isempty(methods(D.ivm_expsincos!))
         accel, ivm = D.HAVE_ACCEL[], D.HAVE_IVM[]
         x = [-2.0, 0.0]
-        vals() = (ltratio_cdf(x, "DK", -3), ltratio_pdf(x, "DK", 0), ltratio_cdf(x, "DU", -3), ltratio_pdf(x, "DT", -5))
+        vals() = (D.ltratio_dist_old(2, x, "DK", -3), D.ltratio_dist_old(1, x, "DK", 0), D.ltratio_dist_old(2, x, "DU", -3), D.ltratio_dist_old(1, x, "DT", -5))   # (the classical engine's sums)
         sig = (Vector{Float64}, Vector{Float64}, Vector{Float64}, Vector{Float64}, Vector{Float64}, Int)
         try
             D.HAVE_ACCEL[] = false; D.HAVE_IVM[] = false

@@ -1,0 +1,28 @@
+4 thread(s); Now drawing from 'AC Power'
+
+(1) Refusals
+  c = 13:            ArgumentError: ArgumentError: dist_cdf: c = 13.0: the distribution is computed for c <= 12.0 (beyond, the transform is not re
+  vector c with 13:  ArgumentError: ArgumentError: dist_cdf: c = [0.0, 13.0]: the distribution is computed for c <= 12.0 (beyond, the transform is
+  ltratio c = 12.5:  ArgumentError: ArgumentError: ltratio_cdf: c = 12.5: the distribution is computed for c <= 12.0 (beyond, the transform is not
+  engine keyword:    ArgumentError: ArgumentError: ltratio_cdf: the keyword engine was removed: the t-ratio's distribution has one method, the for
+  method keyword:    ArgumentError: ArgumentError: ltratio_cdf: the keyword method was removed: the t-ratio's distribution has one method, the for
+  c = 12 computes:   1.1671603803831143e-5   ltratio_cdf(-2, DU, 12) = 1.1671603803831143e-5
+  verified = true:   0.050197711006551016   plain: 0.050197711006551016
+  verified, no second evaluation: ArgumentError: ArgumentError: ltratio_cdf: verified = true: there is no second evaluation of this case (the old engines refus
+
+(2) The public functions against the old general engine, one point at a time (largest difference of F, of f, of F at three quantiles)
+  level and slope break at 0.37, c = -30                   F 1.2e-13  f 4.2e-12  quantiles 1.8e-13
+  cubic trend, c = -15                                     F 7.7e-13  f 1.0e-11  quantiles 1.4e-13
+  linear trend, GLS at -13.5, c = -25                      F 1.5e-13  f 3.5e-11  quantiles 6.7e-14
+  intercept, stationary start, c = -2.5                    F 1.5e-13  f 5.9e-12  quantiles 1.9e-14
+  intercept, fixed start 0.7, c = -8                       F 5.6e-14  f 5.0e-13  quantiles 2.8e-14
+  linear trend, c = -11, c0 = 3.3                          F 3.3e-13  f 3.6e-11  quantiles 9.0e-13
+  no deterministic terms, c = -2, c0 = 8                   F 1.4e-12  f 1.6e-12  quantiles 6.5e-13
+  intercept, c = c0 = -7                                   F 2.8e-14  f 3.0e-13  quantiles 1.1e-14
+  slope break detrended first, 2 regimes, c = (-12, -1)    F 7.0e-14  f 1.7e-12  quantiles 1.3e-14
+  linear trend, 3 regimes, c = (-2, -15, -6)               F 6.9e-14  f 1.8e-12  quantiles 1.8e-14
+  intercept, c = 9                                         F 1.4e-12  f 1.7e-9  quantiles 1.8e-12
+  ltratio_cdf / ltratio_pdf / ltratio_icdf, case DT, c = -10: 0.18185715749720488 0.39492188821455043 -3.4104536278302264   (dist_cdf: 0.18185715749720488, dist_quantile at c = 0: -3.4104536278302264)
+
+(3) 1,000 values of F from scratch through dist_cdf (minimum of 3; ms), and a loop of 1,000 scalar calls after that (ms)
+  52 designs of the three tables: 1,000 values from scratch 6.2 to 14.6 ms; 1,000 scalar calls at most 9.4 ms; largest difference from the old engine at 5 of the 1,000 values: 4.1e-11

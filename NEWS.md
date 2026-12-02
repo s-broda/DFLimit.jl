@@ -1,6 +1,33 @@
 # News
 
-## Unreleased
+## 0.6.0 (unreleased)
+
+### One method for the t-ratio's distribution
+
+- **The form along parabolas.** `ltratio_cdf`, `ltratio_pdf`, `ltratio_icdf` (case strings and designs), `dist_cdf`,
+  `dist_pdf`, `dist_quantile` and, through them, `local_power` compute by the form along parabolas of the lead paper's
+  inversion formula (`src/DFPar.jl`): the characteristic function integrated along parabolas is tabulated once for a
+  law and every value is one integral of a fixed kernel. It covers every design, c0 on both sides, the three starts,
+  GLS detrending, the statistic that detrends first and variance paths with a scalar or a vector c. For the designs of
+  the lead paper's tables the distribution function at 1,000 arguments takes 11 to 21 ms from scratch on one thread
+  (6 to 15 ms on four) and a further value about ten microseconds; on the side on which the parabola turns back (c0 > 0
+  with x < 0, c0 < 0 with x > 0) the first value takes 70 to 170 ms on one thread, several times the old engines' time
+  for a single value, and a further one 0.1 to 0.2 ms.
+- **Breaking.** The keywords `engine` and `method` are removed from these six functions (an `ArgumentError` names
+  them); no engine is chosen by speed any more. A fixed start (gamma0 != 0) with c > 3 is refused (the table is not
+  resolved there for a start of order one, and the old engines are not reliable). c > 12 is refused (the transform is not resolved in double precision
+  beyond; the old engines went to 16 or 20 and were unreliable there). The quantile searches start at `x0 = -1.5` and
+  stop at `tol = 1e-11`.
+- **`verified = true`** is a second evaluation by the old checked engines (the classical engine for a case string, the
+  general engine otherwise) with a warning where the two differ by more than `vtol = 1e-9`; it raises where those
+  engines refuse the case.
+- **What still comes from the old engines:** a normal component (`rho != 1`), the other functions (`ltratio_mom`,
+  `coef_*`, `ltratio_lincdf`, `power_envelope`, `ltratio_region`, `adfmax_*`, `pt_*`), and the few laws whose table is
+  not resolved (some fixed starts with a large |c g0|; no deterministic terms with c >= 7 and c0 near c), with a
+  warning that names the case. The old functions remain as `DFLimit.DFDet.dist_cdf_old`, `dist_pdf_old`,
+  `dist_quantile_old` and `DFLimit.DFExact.ltratio_dist_old`, `ltratio_icdf_old`.
+- Built laws are cached (eight of them; `DFLimit.DFDet.empty_caches!()`), and a vector of arguments goes over the
+  threads.
 
 ### Regimes at a cost linear in their number
 

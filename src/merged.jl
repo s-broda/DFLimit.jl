@@ -440,8 +440,8 @@ function genmethod(method::Symbol)
 end
 """the general engine's F (kind = 2) or f (kind = 1) at the points xs (method: `genmethod`)"""
 function gen_dist(kind::Int, xs::Vector{Float64}, S::Spec, c::Real; c0::Real = 0.0, verified::Bool = false, method::Symbol = :auto, kw...)
-    v = kind == 2 ? DFDet.dist_cdf(S.D, xs, Float64(c); c0 = Float64(c0), verified, method, gkw(S)..., kw...) :
-                    DFDet.dist_pdf(S.D, xs, Float64(c); c0 = Float64(c0), verified, method, gkw(S)..., kw...)
+    v = kind == 2 ? DFDet.dist_cdf_old(S.D, xs, Float64(c); c0 = Float64(c0), verified, method, gkw(S)..., kw...) :
+                    DFDet.dist_pdf_old(S.D, xs, Float64(c); c0 = Float64(c0), verified, method, gkw(S)..., kw...)
     kind == 1 && (v[v .< 0] .= 0.0)
     v
 end
@@ -467,8 +467,8 @@ function merged_dist(kind::Int, x, S::Spec, c::Real; c0::Real, engine::Symbol, m
         F[k] < 1e-3 && DX.automethod_cond(md[1], md[2], Float64(c), Float64(c0), S.g0, xs[k]) === :double && push!(tl, k)
     end
     ci = findall(==(:classical), eng)
-    isempty(ci) || (F[ci] = DX.ltratio_dist(kind, xs[ci], S.case, c; c0, g0 = S.g0, method, verified, engine = :classical, kw...))
-    isempty(tl) || (F[tl] = DX.ltratio_dist(kind, xs[tl], S.case, c; c0, g0 = S.g0, method = (md[5] === :auto && !verified) ? :double : method,
+    isempty(ci) || (F[ci] = DX.ltratio_dist_old(kind, xs[ci], S.case, c; c0, g0 = S.g0, method, verified, engine = :classical, kw...))
+    isempty(tl) || (F[tl] = DX.ltratio_dist_old(kind, xs[tl], S.case, c; c0, g0 = S.g0, method = (md[5] === :auto && !verified) ? :double : method,
                                             verified, engine = :classical, kw...))
     outshape(F, x)
 end
@@ -526,14 +526,14 @@ function ext_dist(kind::Int, x, S::Spec, c; c0::Real = 0.0, method::Symbol = :au
     if reflect_rule(S, c, vol, rho, method, engine, kw)
         # (rho = -1: T = -tau_{c0}, the t-ratio's own functions at -x, by the engine of the rule)
         xs = xvec(x)
-        v = kind == 2 ? ltratio_cdf(-xs, S.D, c; c0, g0 = S.g0, start = S.start, verified) : ltratio_pdf(-xs, S.D, c; c0, g0 = S.g0, start = S.start, verified)
+        v = kind == 2 ? DX.ltratio_dist_old(2, -xs, S.D, c; c0, g0 = S.g0, start = S.start, verified) : DX.ltratio_dist_old(1, -xs, S.D, c; c0, g0 = S.g0, start = S.start, verified)
         kind == 2 && (v = [isnan(y) ? NaN : 1 - y for y in v])
         return outshape(v, x)
     end
     method = method === :single ? :line : method
     xs = xvec(x)
-    v = kind == 2 ? DFDet.dist_cdf(S.D, xs, c; c0 = Float64(c0), start = S.start, gamma0 = S.g0, gls = S.gls, method, verified, vol, rho, kw...) :
-                    DFDet.dist_pdf(S.D, xs, c; c0 = Float64(c0), start = S.start, gamma0 = S.g0, gls = S.gls, method, verified, vol, rho, kw...)
+    v = kind == 2 ? DFDet.dist_cdf_old(S.D, xs, c; c0 = Float64(c0), start = S.start, gamma0 = S.g0, gls = S.gls, method, verified, vol, rho, kw...) :
+                    DFDet.dist_pdf_old(S.D, xs, c; c0 = Float64(c0), start = S.start, gamma0 = S.g0, gls = S.gls, method, verified, vol, rho, kw...)
     kind == 1 && (v[v .< 0] .= 0.0)
     outshape(v, x)
 end
@@ -550,7 +550,7 @@ function ext_icdf(p, S::Spec, c; tol::Real = 1e-10, c0::Real = 0.0, method::Symb
     engine === :classical && throw(ArgumentError("engine = :classical: the extensions of the limit (the keywords vol and rho) are computed by the general engine"))
     # (rho = -1: the quantiles of -tau_{c0}, the t-ratio's search at 1 - p by the engine of the rule)
     reflect_rule(S, c, vol, rho, method, engine, kw) &&
-        return p isa Number ? -ltratio_icdf(1 - p, S.D, c; tol, c0, g0 = S.g0, start = S.start) : -ltratio_icdf(1 .- p, S.D, c; tol, c0, g0 = S.g0, start = S.start)
+        return p isa Number ? -DX.ltratio_icdf_old(1 - p, S.D, c; tol, c0, g0 = S.g0, start = S.start) : -DX.ltratio_icdf_old(1 .- p, S.D, c; tol, c0, g0 = S.g0, start = S.start)
     DFDet.once_per_call(() -> ext_icdf_(p, S, c; tol, c0, method, vol, rho, kw...))
 end
 function ext_icdf_(p, S::Spec, c; tol::Real, c0::Real, method::Symbol, vol, rho::Real, kw...)
@@ -565,7 +565,7 @@ function ext_icdf_(p, S::Spec, c; tol::Real, c0::Real, method::Symbol, vol, rho:
     mu, sd = m === nothing ? (-2.0 * rho, 1.0) : (rho * m[1], sqrt(max(rho^2 * (m[2] - m[1]^2) + 1 - rho^2, 1e-6)))
     one(pk) = begin
         0 < pk < 1 || throw(ArgumentError("p must lie in (0, 1)"))
-        DFDet.dist_quantile(S.D, Float64(pk), c; x0 = mu + sd * sqrt(2) * erfinv(2pk - 1), tol, c0 = Float64(c0), method, vol, rho, gkw(S)..., kw...)
+        DFDet.dist_quantile_old(S.D, Float64(pk), c; x0 = mu + sd * sqrt(2) * erfinv(2pk - 1), tol, c0 = Float64(c0), method, vol, rho, gkw(S)..., kw...)
     end
     p isa Number ? one(p) : map(one, p)
 end
@@ -599,7 +599,7 @@ function gen_icdf(p, S::Spec, c::Real; tol::Real = 1e-10, c0::Real = 0.0, method
     end
     one(pk) = begin
         0 < pk < 1 || throw(ArgumentError("p must lie in (0, 1)"))
-        DFDet.dist_quantile(S.D, Float64(pk), Float64(c); x0 = x0 + sd * sqrt(2) * erfinv(2pk - 1), tol, c0 = Float64(c0), method, gkw(S)..., kw...)
+        DFDet.dist_quantile_old(S.D, Float64(pk), Float64(c); x0 = x0 + sd * sqrt(2) * erfinv(2pk - 1), tol, c0 = Float64(c0), method, gkw(S)..., kw...)
     end
     # (one warning far above the unit root for all the quantiles of the call, `DFDet.once_per_call`)
     DFDet.once_per_call(() -> p isa Number ? one(p) : map(one, p))
@@ -726,37 +726,77 @@ function classical_or_nothing(S::Spec, engine::Symbol, c::Real, c0::Real, method
     end
     classical_valid(S, c, c0, method)
 end
-for (f, kind) in ((:ltratio_cdf, 2), (:ltratio_pdf, 1))
-    @eval function $f(x, D::DFDet.Determ, c::Real = 0; c0::Real = 0.0, g0::Real = 0.0, start = nothing, gls = nothing, method::Symbol = :auto,
-                      verified::Bool = false, engine::Symbol = :auto, kw...)
-        S = design_spec(D; g0, start, gls)
-        DX.ext_keywords(kw) && return ext_dist($kind, x, S, c; c0, method, verified, engine, kw...)
-        kw = DX.ext_strip(kw)
-        classical_or_nothing(S, engine, c, c0, method) && return DX.ltratio_dist($kind, x, S.case, c; c0, g0 = S.g0, method, verified, engine, kw...)
-        outshape(gen_dist($kind, xvec(x), S, c; c0, verified, method = genmethod(method), kw...), x)
-    end
-    # c a vector: one value per regime of a volatility path (the keyword vol), for a design and for a case string
-    @eval $f(x, D::DFDet.Determ, c::AbstractVector{<:Real}; c0::Real = 0.0, g0::Real = 0.0, start = nothing, gls = nothing, method::Symbol = :auto,
-             verified::Bool = false, engine::Symbol = :auto, kw...) =
-        ext_dist($kind, x, design_spec(D; g0, start, gls), c; c0, method, verified, engine, kw...)
-    @eval $f(x, cas::AbstractString, c::AbstractVector{<:Real}; c0::Real = 0.0, g0::Real = 0.0, method::Symbol = :auto, verified::Bool = false,
-             engine::Symbol = :auto, kw...) =
-        ext_dist($kind, x, case_spec(cas, g0), c; c0, method, verified, engine, kw...)
+# The t-ratio functions of a design or a case string, c a scalar or a vector (one value per regime of a volatility path):
+# the formula along parabolas (DFDet.par_dist, DFDet.par_quantile) for the design and start of the Spec, one rule for every
+# call it takes; a normal component (rho != 1) as before (ext_dist, ext_icdf, DFExact.ltratio_dist_old: the general engine)
+function par_spec_dist(fn::String, kind::Int, x, S::Spec, c; c0::Real = 0.0, verified::Bool = false, vtol::Real = 1e-9, kw...)
+    get(kw, :rho, 1.0) != 1 && return ext_dist(kind, x, S, c; c0, verified, kw...)
+    outshape(DFDet.par_dist(fn, kind == 2 ? 1 : 2, S.D, xvec(x), c; c0, start = S.start, gamma0 = S.g0, gls = S.gls, verified, vtol, kw...), x)
 end
-function ltratio_icdf(p, D::DFDet.Determ, c::Real = 0; tol::Real = 1e-10, c0::Real = 0.0, g0::Real = 0.0, start = nothing, gls = nothing,
-                      method::Symbol = :auto, engine::Symbol = :auto, kw...)
+function par_spec_icdf(fn::String, p, S::Spec, c; tol::Real = 1e-11, c0::Real = 0.0, verified::Bool = false, vtol::Real = 1e-9, kw...)
+    get(kw, :rho, 1.0) != 1 && return ext_icdf(p, S, c; tol, c0, kw...)
+    q(pk) = DFDet.par_quantile(fn, S.D, Float64(pk), c; tol, c0, start = S.start, gamma0 = S.g0, gls = S.gls, verified, vtol, kw...)
+    p isa Number ? q(p) : map(q, p)
+end
+# (the classical engine's checks of a case string's arguments that keep their meaning: g0 with cases DK, DU, DT only)
+function par_case_args(cas::AbstractString, g0::Real)
+    isfinite(g0) || throw(ArgumentError("g0 must be a finite real scalar"))
+    (g0 != 0 && uppercase(String(cas)) in ("SK", "SU", "ST", "DG")) && throw(ArgumentError("g0 (a fixed start) applies to cases DK, DU, DT only"))
+    nothing
+end
+"""the case-string t-ratio functions (the hooks DFExact.PAR and PARQ): the case's Spec on the formula, rho != 1 the
+classical engine's functions as before"""
+function par_ltratio(kind::Int, x, cas::AbstractString, c::Real; g0::Real = 0.0, kw...)
+    get(kw, :rho, 1.0) != 1 && return DX.ltratio_dist_old(kind, x, cas, c; g0, kw...)
+    par_case_args(cas, g0)
+    par_spec_dist(kind == 2 ? "ltratio_cdf" : "ltratio_pdf", kind, x, case_spec(cas, g0), c; kw...)
+end
+function par_ltratio_icdf(p, cas::AbstractString, c::Real; g0::Real = 0.0, kw...)
+    get(kw, :rho, 1.0) != 1 && return DX.ltratio_icdf_old(p, cas, c; g0, kw...)
+    par_case_args(cas, g0)
+    par_spec_icdf("ltratio_icdf", p, case_spec(cas, g0), c; kw...)
+end
+# the t-ratio functions of a design (and of a vector c) as they were before the formula along parabolas (the router's
+# choice with engine = :auto): methods of DFExact.ltratio_dist_old and ltratio_icdf_old, for the tests of the old engines
+# and for verified = true
+function DX.ltratio_dist_old(kind::Int, x, D::DFDet.Determ, c::Real = 0; c0::Real = 0.0, g0::Real = 0.0, start = nothing, gls = nothing,
+                             method::Symbol = :auto, verified::Bool = false, engine::Symbol = :auto, kw...)
+    S = design_spec(D; g0, start, gls)
+    DX.ext_keywords(kw) && return ext_dist(kind, x, S, c; c0, method, verified, engine, kw...)
+    kw = DX.ext_strip(kw)
+    classical_or_nothing(S, engine, c, c0, method) && return DX.ltratio_dist_old(kind, x, S.case, c; c0, g0 = S.g0, method, verified, engine, kw...)
+    outshape(gen_dist(kind, xvec(x), S, c; c0, verified, method = genmethod(method), kw...), x)
+end
+DX.ltratio_dist_old(kind::Int, x, D::DFDet.Determ, c::AbstractVector{<:Real}; c0::Real = 0.0, g0::Real = 0.0, start = nothing, gls = nothing,
+                    method::Symbol = :auto, verified::Bool = false, engine::Symbol = :auto, kw...) =
+    ext_dist(kind, x, design_spec(D; g0, start, gls), c; c0, method, verified, engine, kw...)
+DX.ltratio_dist_old(kind::Int, x, cas::AbstractString, c::AbstractVector{<:Real}; c0::Real = 0.0, g0::Real = 0.0, method::Symbol = :auto,
+                    verified::Bool = false, engine::Symbol = :auto, kw...) =
+    ext_dist(kind, x, case_spec(cas, g0), c; c0, method, verified, engine, kw...)
+function DX.ltratio_icdf_old(p, D::DFDet.Determ, c::Real = 0; tol::Real = 1e-10, c0::Real = 0.0, g0::Real = 0.0, start = nothing, gls = nothing,
+                             method::Symbol = :auto, engine::Symbol = :auto, kw...)
     S = design_spec(D; g0, start, gls)
     DX.ext_keywords(kw) && return ext_icdf(p, S, c; tol, c0, method, engine, kw...)
     kw = DX.ext_strip(kw)
-    classical_or_nothing(S, engine, c, c0, method) && return ltratio_icdf(p, S.case, c; tol, c0, g0 = S.g0, method, engine, kw...)
+    classical_or_nothing(S, engine, c, c0, method) && return DX.ltratio_icdf_old(p, S.case, c; tol, c0, g0 = S.g0, method, engine, kw...)
     gen_icdf(p, S, c; tol, c0, method = genmethod(method), kw...)
 end
-ltratio_icdf(p, D::DFDet.Determ, c::AbstractVector{<:Real}; tol::Real = 1e-10, c0::Real = 0.0, g0::Real = 0.0, start = nothing, gls = nothing,
-             method::Symbol = :auto, engine::Symbol = :auto, kw...) =
+DX.ltratio_icdf_old(p, D::DFDet.Determ, c::AbstractVector{<:Real}; tol::Real = 1e-10, c0::Real = 0.0, g0::Real = 0.0, start = nothing, gls = nothing,
+                    method::Symbol = :auto, engine::Symbol = :auto, kw...) =
     ext_icdf(p, design_spec(D; g0, start, gls), c; tol, c0, method, engine, kw...)
-ltratio_icdf(p, cas::AbstractString, c::AbstractVector{<:Real}; tol::Real = 1e-10, c0::Real = 0.0, g0::Real = 0.0, method::Symbol = :auto,
-             engine::Symbol = :auto, kw...) =
+DX.ltratio_icdf_old(p, cas::AbstractString, c::AbstractVector{<:Real}; tol::Real = 1e-10, c0::Real = 0.0, g0::Real = 0.0, method::Symbol = :auto,
+                    engine::Symbol = :auto, kw...) =
     ext_icdf(p, case_spec(cas, g0), c; tol, c0, method, engine, kw...)
+for (f, kind) in ((:ltratio_cdf, 2), (:ltratio_pdf, 1))
+    @eval $f(x, D::DFDet.Determ, c::Union{Real,AbstractVector{<:Real}} = 0; g0::Real = 0.0, start = nothing, gls = nothing, kw...) =
+        par_spec_dist($(string(f)), $kind, x, design_spec(D; g0, start, gls), c; kw...)
+    @eval $f(x, cas::AbstractString, c::AbstractVector{<:Real}; g0::Real = 0.0, kw...) =
+        par_spec_dist($(string(f)), $kind, x, case_spec(cas, g0), c; kw...)
+end
+ltratio_icdf(p, D::DFDet.Determ, c::Union{Real,AbstractVector{<:Real}} = 0; g0::Real = 0.0, start = nothing, gls = nothing, kw...) =
+    par_spec_icdf("ltratio_icdf", p, design_spec(D; g0, start, gls), c; kw...)
+ltratio_icdf(p, cas::AbstractString, c::AbstractVector{<:Real}; g0::Real = 0.0, kw...) =
+    par_spec_icdf("ltratio_icdf", p, case_spec(cas, g0), c; kw...)
 function ltratio_mom(p::Int, D::DFDet.Determ, c::Real = 0; c0::Real = 0.0, g0::Real = 0.0, start = nothing, gls = nothing, engine::Symbol = :auto, kw...)
     S = design_spec(D; g0, start, gls)
     classical_or_nothing(S, engine, c, c0, :auto) && S.case != "DG" && return ltratio_mom(p, S.case, c; c0, g0 = S.g0, engine, kw...)

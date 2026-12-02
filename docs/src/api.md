@@ -171,3 +171,15 @@ DFLimit.DFDet.XSpec
 DFLimit.DFDet.contour_eval
 DFLimit.DFDet.contour_eval_specs
 ```
+
+## The form along parabolas
+
+The module `DFLimit.DFDet.DFPar` (`src/DFPar.jl`) computes the t-ratio's distribution for the user-level functions
+(see "One method for the t-ratio's distribution" in the README). A law is built once and evaluated directly:
+
+```@docs
+DFLimit.DFDet.DFPar.parab2
+DFLimit.DFDet.DFPar.pcdf
+DFLimit.DFDet.DFPar.ppdf
+DFLimit.DFDet.DFPar.pquantile
+```

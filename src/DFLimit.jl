@@ -73,6 +73,8 @@ Base.include(DFDet, joinpath(@__DIR__, "DFDet_vol.jl"))
 Base.include(DFDet, joinpath(@__DIR__, "DFDet_step.jl"))   # regimes at a cost linear in their number: the transform by two sweeps
 Base.include(DFDet, joinpath(@__DIR__, "DFDet_cov.jl"))
 Base.include(DFDet, joinpath(@__DIR__, "DFDet_seas.jl"))
+# the t-ratio's distribution by the formula along parabolas (the module DFDet.DFPar, and dist_cdf, dist_pdf, dist_quantile)
+Base.include(DFDet, joinpath(@__DIR__, "DFPar.jl"))
 using .DFDet: VolPath, volpath, variance_profile, cadf_c0, predictive_c0, hegy_t3_cdf, hegy_t3_pdf, hegy_t3_quantile
 export VolPath, volpath, variance_profile, cadf_c0, predictive_c0, hegy_t3_cdf, hegy_t3_pdf, hegy_t3_quantile
 
@@ -81,7 +83,8 @@ using SpecialFunctions: erfinv
 include("merged.jl")
 export coef_mom
 DFExact.ROUTE[] = router
-__init__() = (DFExact.ROUTE[] = router; nothing)
+DFExact.PAR[] = par_ltratio; DFExact.PARQ[] = par_ltratio_icdf
+__init__() = (DFExact.ROUTE[] = router; DFExact.PAR[] = par_ltratio; DFExact.PARQ[] = par_ltratio_icdf; nothing)
 
 # A precompile workload: without it the first call of each function waits for compilation, about 6 s for most of them
 # on an Apple M4 (1.4 to 8.7 s), with it a fraction of a second; it adds about 20 s to the precompilation (4.5 s to 22
@@ -99,7 +102,8 @@ PrecompileTools.@compile_workload begin
         ltratio_cdf(-2.0, cas, -5); ltratio_pdf(-2.0, cas, -5)
     end
     ltratio_cdf(0.0, "DK", 2; c0 = 2)
-    ltratio_cdf(-2.0, "DU", -5; method = :double)
+    DFExact.ltratio_dist_old(2, -2.0, "DU", -5; method = :double)   # (the old engines: companion functions, verified, the guard)
+    dist_cdf(trend(1), [-3.0, -2.0, -1.0], -5.0); dist_pdf(trend(1), [-2.0], -5.0); dist_quantile(trend(0), 0.05, 0.0)
     ltratio_cdf(-2.0, "DU", -5; g0 = 1.5)
     ltratio_icdf(0.05, "DU")
     ltratio_mom(2, "DU")
