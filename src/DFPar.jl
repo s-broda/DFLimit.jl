@@ -2529,7 +2529,11 @@ function prefill!(Q::PQ2, qs)
         if ingap(Q, q)
             Q.gap === nothing && gapfit!(Q)
         else
-            T, _, _, _, _, _, _, lo, hi = yplan(Q, q, side(q), nothing); ensure!(Q, T, lo, hi)
+            T, _, mode, Y, _, _, lqe, lo, hi = yplan(Q, q, side(q), nothing); ensure!(Q, T, lo, hi)
+            if mode == 2 && T.turn && !TURNOLD[] && YDE[]    # (as `yint`: the rule with Euler reads A further down in L)
+                ybe = exp((lqe - T.lb) / 2)
+                (ybe < 0.9 * Y.edges[end] && !aosc(T, lqe, Y, ybe)) || ensure!(Q, T, lqe - Y.ylog[end] - 1e-9, hi)
+            end
         end
     end
     nothing
