@@ -170,6 +170,7 @@ const PKDOM = 0.25                                  # (`peakroots`: the other ro
 const RESMAX = Ref(0.5)                             # the largest quadratic residual phase (radians, half a panel) left to the interpolant
 const ZSF = Ref(5e-3)                               # z_s = ZSF R_f (the extrapolation, where no first panel applies)
 const FPF = Ref(0.25)                               # the first panel [0, e], e <= FPF R_f
+const FIXC = Ref(true)                              # (`psid`: a fixed start above the unit root sums its panels to the grid's first edge)
 const KG = 40                                        # the smallest geometric edge is 2^-KG
 const NTAU = 20                                      # Chebyshev nodes in tau = z^2 on [0, tau_m]
 
@@ -583,8 +584,8 @@ function pansplit(Q::PQ2, W::PWork, p::Int, zc::Float64, dz::Float64, a::Float64
     pkr = PKROOT[] && kind == 0 && zc > 0 && !isempty(Q.pkok) && Q.pkok[p]
     e = W.sube; empty!(e); push!(e, lo); push!(e, hi)
     if zc > 0
-        d = dz / PKD[]
-        while d < hi - lo
+        d = max(dz / PKD[], 1e-9 * (hi - lo))      # (dz = 0 where the peak sits at the turn, c0 = 2c: the loop never ended)
+        while d < pkfar(Q, zc, lo, hi)
             zc - d > lo && zc - d < hi && push!(e, zc - d); zc + d > lo && zc + d < hi && push!(e, zc + d)
             d *= 2
         end
@@ -650,6 +651,13 @@ function pansplit(Q::PQ2, W::PWork, p::Int, zc::Float64, dz::Float64, a::Float64
     end
     ps, pd, prevR
 end
+
+"""the reach of the closing-in about the peak in a panel [lo, hi] (`pansplit`, `pansplitR`): its width, as before; a fixed
+start, to the panel's far edge, so that no sub-panel is wider than its distance from z_c.  (The fixed start's factor
+exp(g0^2 s N/P) has an essential singularity at the zero of P that makes the peak, which a panel at a distance of up to
+its own width from z_c did not see: DT c = 3, g0 = 5, c0 = 0, the panel [1, 1.41] at 0.21 from z_c = 0.79, as one
+sub-panel of width 0.41, was off by 4e-9 in Psi and 1.7e-7 in dPsi.)"""
+pkfar(Q::PQ2, zc::Float64, lo::Float64, hi::Float64) = PKFIX[] && Q.g02 != 0 ? max(hi - zc, zc - lo) : hi - lo
 
 "the data at z (degree-15 interpolation in its panel) into column g of Cb, Nb; returns E (0 beyond the grid)"
 function interpz!(Q::PQ2, z::Float64, Cb::Matrix{ComplexF64}, Nb::Matrix{ComplexF64}, g::Int)
@@ -903,8 +911,8 @@ function pansplitT(Q::PQ2, W::PWork, p::Int, zc::Float64, dz::Float64, ct::Float
     edges = Q.edges; lo, hi = edges[p], edges[p+1]; j0 = NG * (p - 1); r = Q.r; fixed = Q.g02 != 0; us = ct / om
     e = W.sube; empty!(e); push!(e, lo); push!(e, hi)
     if zc > 0
-        d = dz / PKD[]
-        while d < hi - lo
+        d = max(dz / PKD[], 1e-9 * (hi - lo))      # (dz = 0 where the peak sits at the turn, c0 = 2c: the loop never ended)
+        while d < pkfar(Q, zc, lo, hi)
             zc - d > lo && zc - d < hi && push!(e, zc - d); zc + d > lo && zc + d < hi && push!(e, zc + d)
             d *= 2
         end
@@ -1129,7 +1137,11 @@ const THB = 1.5                                      # no split where lam u* <= 
 const BRK_TAU = 0.3                                  # a zero of P is near the ray where |P(sc)| < BRK_TAU max(1, |sc|^r |P_r|)
 const BRK_DELTA = 0.15                               # the break this far below the first L (steps of 0.1) at which one is near
 const RAYTAU = 0.35                                  # the Laguerre rule on the ray only where that ratio stays above RAYTAU
+const RAYFALL = 0.2                                  # (`rayE`: the integrand's largest fall a unit of lam s for the Laguerre rule)
 const LAGMIN = 6.0                                   # the ray by Gauss-Laguerre where lam u_m >= LAGMIN, by Gauss-Legendre panels below
+const RAYLAGM = 4.0                                  # (a fixed start: Laguerre only where lam |P/P'|/(1 + |g0^2 s N/P|) >= RAYLAGM at its nodes x <= 40)
+const RAYHF = 4.0                                    # (a fixed start: the ray's panels at most RAYHF/lam wide)
+const RAYFIXP = Ref(true)                            # (false: the ray as before for a fixed start, a check)
 
 """one grid panel of a turning stretch, all to S (kind 1, with the -1 of the regularisation) or all to A (kinds 2, 3,
 demodulated: the phase -lam (u - u*), no regularisation)"""
@@ -1193,8 +1205,8 @@ function pansplitR(Q::PQ2, W::PWork, p::Int, zc::Float64, dz::Float64, ct::Float
     edges = Q.edges; lo, hi = edges[p], edges[p+1]; j0 = NG * (p - 1)
     e = W.sube; empty!(e); push!(e, lo); push!(e, hi)
     if zc > 0
-        d = dz / PKD[]
-        while d < hi - lo
+        d = max(dz / PKD[], 1e-9 * (hi - lo))      # (dz = 0 where the peak sits at the turn, c0 = 2c: the loop never ended)
+        while d < pkfar(Q, zc, lo, hi)
             zc - d > lo && zc - d < hi && push!(e, zc - d); zc + d > lo && zc + d < hi && push!(e, zc + d)
             d *= 2
         end
@@ -1227,7 +1239,7 @@ function turnpanelR(Q::PQ2, W::PWork, p::Int, ct::Float64, om::Float64, sigma::I
     lo, hi = Q.edges[p], Q.edges[p+1]; hh = (hi - lo) / 2
     split = Q.lam * max(ucurv(kind, lo, ct, om), ucurv(kind, hi, ct, om)) * hh * hh / 2 > RESMAX[]
     dist = zc < lo ? lo - zc : zc > hi ? zc - hi : 0.0
-    peak = zc > 0 && dzc < (hi - lo) / PKW[1] && dist < PKW[2] * (hi - lo)
+    peak = zc > 0 && (dzc < (hi - lo) / PKW[1] || (PKFIX[] && Q.g02 != 0)) && dist < PKW[2] * (hi - lo)
     (split || peak) && return pansplitR(Q, W, p, peak ? zc : -1.0, dzc, ct, om, sigma, prevR, kind)
     pansumR(Q, W, Q.z, Q.E, Q.C, Q.N, NG * (p - 1), lo, hi, ct, om, sigma, prevR, kind)
 end
@@ -1255,6 +1267,10 @@ function thetasumR(Q::PQ2, W::PWork, om::Float64, ct::Float64, sigma::Int, ta::F
         h = min(THMAX[], sqrt(b1 / (2 * max(cs, 1e-300))), cbrt(b1 / 2), b2 / (2 * max(cs, 1e-300)), sqrt(b2 / 2))
         if thp > 0                                   # (the peak above the unit root at thp, of width dthp: panels close in on it)
             h = min(h, max(dthp / PKD[], t0 < thp ? (thp - t0) / 2 : t0 - thp))
+        end
+        if fixed && TURNFIX[]                        # (a fixed start: the scale of exp(g0^2 s N/P), `turncap`)
+            h = min(h, max(turncap(Q, W, um, zm, sigma, t0), TURNHMIN))
+            h = min(h, max(turncap(Q, W, um, zm, sigma, min(t0 + h / 2, tb)), TURNHMIN))
         end
         h = max(h, 1e-12); t1 = min(tb, t0 + h)
         hh = (t1 - t0) / 2; mid = (t0 + t1) / 2
@@ -1298,6 +1314,27 @@ function thetasumR(Q::PQ2, W::PWork, om::Float64, ct::Float64, sigma::Int, ta::F
     acc, prevR
 end
 
+"""a fixed start's cap on the turn's step in theta at th: TURNF |P/P'|/|g0^2 s N/P| (the scale on which exp(g0^2 s N/P)
+changes near a zero of P, as on the ray, `rayval`; not |P/P'| itself, which the turn's rule never needed for P^{-1/2}, and
+which made the panels tiny wherever a zero of P runs close to the turn with a small start: a quadratic trend at c = 3.5,
+gamma0 = 0.5, c0 = 7 took minutes a value) in u, over |du/dth| = u_m |sin th|.  (At c = 3, gamma0
+= 5, c0 just below c that zero lies near the turn: the turn's panels of up to THMAX = 0.5 left S off by 2.6e-5 and the
+turning table unresolved at 5e-7 (intercept, c0 = 2.75), F' - f off by 5e-4 at c0 = 2.9)"""
+function turncap(Q::PQ2, W::PWork, um::Float64, zm::Float64, sigma::Int, th::Float64)
+    r = Q.r; Cb = W.Cb; Nb = W.Nb
+    u = um * (1 - cos(th)); z = zm * sin(th)
+    E = interpz!(Q, z, Cb, Nb, 1); E == 0 && return Inf
+    s = sigma * im * u
+    Pv = Cb[r+1, 1]; for m in r:-1:1; Pv = muladd(Pv, s, Cb[m, 1]); end
+    Pd = r * Cb[r+1, 1]; for m in r-1:-1:1; Pd = muladd(Pd, s, m * Cb[m+1, 1]); end
+    Nv = Nb[r, 1]; for m in r-1:-1:1; Nv = muladd(Nv, s, Nb[m, 1]); end
+    d = abs(Pv) / max(abs(Pd), 1e-300) / max(abs(Q.g02 * s * Nv / Pv), 1e-300)
+    TURNF * d / max(um * abs(sin(th)), 1e-300)
+end
+const TURNF = 3.0
+const TURNHMIN = 1e-5
+const TURNFIX = Ref(true)                            # (false: the turn's panels as before for a fixed start)
+
 """the two halves of the turn on mirrored panels: theta = pi/2 - delta to S (from thc), pi/2 + delta to A (to pi - thc), delta in
 [0, pi/2 - thc].  The nodes pi/2 -+ delta share z = z_m cos(delta), so the data are interpolated once for both halves.  The
 panels are made outward from delta = 0 by the rule of `thetasumR` (whose bound |cos th| <= |cos t0| + h holds on both sides).
@@ -1319,6 +1356,11 @@ function thetasum2(Q::PQ2, W::PWork, om::Float64, ct::Float64, sigma::Int, thc::
         b1 = 8 * RESMAX[] / (lam * um); b2 = TZSTEP[] * fz * wz / zm
         h = min(THMAX[], sqrt(b1 / (2 * max(cs, 1e-300))), cbrt(b1 / 2), b2 / (2 * max(cs, 1e-300)), sqrt(b2 / 2))
         dp > 0 && (h = min(h, max(dthp / PKD[], d0 < dp ? (dp - d0) / 2 : d0 - dp)))
+        if fixed && TURNFIX[]                        # (a fixed start: the scale of exp(g0^2 s N/P) on both halves, `turncap`)
+            for dd in (d0, min(d0 + h / 2, dc)), th in (pi / 2 - dd, pi / 2 + dd)
+                h = min(h, max(turncap(Q, W, um, zm, sigma, th), TURNHMIN))
+            end
+        end
         h = max(h, 1e-12); d1 = min(dc, d0 + h); push!(ed, d1); d0 = d1
     end
     npn = length(ed) - 1
@@ -1401,12 +1443,14 @@ function rayval(Q::PQ2, W::PWork, s::Float64, um::Float64, zm2::Float64, om::Flo
     Pd = r * Cb[r+1, 1]; for m in r-1:-1:1; Pd = muladd(Pd, sc, m * Cb[m+1, 1]); end      # (P')
     iP = inv(Pv); Rq = sqrt(iP); real(Rq * conj(prevR)) < 0 && (Rq = -Rq)
     v = E * z * Rq
-    if g02 != 0
-        Nv = Nb[r, 1]; for m in r-1:-1:1; Nv = muladd(Nv, sc, Nb[m, 1]); end
-        v *= exp(g02 * sc * Nv * iP)
-    end
     rel = abs(Pv) / max(1.0, abs(sc)^r * abs(Cb[r+1, 1]))
     dz = abs(Pv) / max(abs(Pd), 1e-300)
+    if g02 != 0
+        Nv = Nb[r, 1]; for m in r-1:-1:1; Nv = muladd(Nv, sc, Nb[m, 1]); end
+        X = g02 * sc * Nv * iP
+        v *= exp(X)
+        RAYFIXP[] && (dz /= 1 + abs(X))             # (exp(X) changes on the scale |P/P'|/(1 + |X|) near a zero of P: `rayE`)
+    end
     sigma < 0 && (v = conj(v))
     v / complex(um, -s), Rq, false, rel, dz
 end
@@ -1422,18 +1466,25 @@ function rayE(Q::PQ2, W::PWork, om::Float64, ct::Float64, sigma::Int, prevR::Com
     lam = Q.lam; um = ct / (2 * om); zm2 = ct * ct / (4 * om)
     acc = 0.0im; R0 = prevR
     if lam * um >= LAGMIN
-        x, w = GLAG32; near = false
+        x, w = GLAG32; near = false; v1 = 0.0
         @inbounds for k in eachindex(x)
             s = x[k] / lam
-            v, prevR, out, rel, _ = rayval(Q, W, s, um, zm2, om, sigma, prevR)
+            v, prevR, out, rel, dz = rayval(Q, W, s, um, zm2, om, sigma, prevR)
             out && break
             rel < RAYTAU && (near = true; break)
+            # (a fixed start: nor where exp(g0^2 s N/P) changes on a scale below RAYLAGM/lam)
+            RAYFIXP[] && Q.g02 != 0 && x[k] <= 40 && lam * dz < RAYLAGM && (near = true; break)
+            k == 1 && (v1 = abs(v))
+            # (the rule assumes the integrand smooth on the scale 1/lam: where it falls faster, by more than RAYFALL a unit of
+            # lam s from the first node to the fourth, the panels instead; a fixed start far below the unit root)
+            k == 4 && abs(v) < RAYFALL^(x[4] - x[1]) * v1 && (near = true; break)
             acc += w[k] * v
         end
         near || return -im * acc / lam
         acc = 0.0im; prevR = R0
     end
     a = 0.0; h = min(um / 4, 2 / lam); gmax = 0.0; smax = 40 / lam
+    hmax = RAYFIXP[] && Q.g02 != 0 ? RAYHF / lam : Inf     # (a fixed start: the integrand may fall faster than e^{-lam s})
     while a < smax
         pan = 0.0im; pm = 0.0; out = false; dmin = Inf
         @inbounds for g in 1:NG
@@ -1445,7 +1496,7 @@ function rayE(Q::PQ2, W::PWork, om::Float64, ct::Float64, sigma::Int, prevR::Com
         end
         acc += h / 2 * pan; gmax = max(gmax, pm)
         (out || pm < 1e-17 * gmax) && break
-        a += h; h = min(2h, max(3dmin, 0.05))
+        a += h; h = min(2h, max(3dmin, 0.05), hmax)
     end
     -im * acc
 end
@@ -1547,10 +1598,11 @@ function psid_ray(Q::PQ2, L::Float64, sg::Int, W::PWork, split::Bool)
     ext && (A += eref / 4 * te)
     zcp = -1.0; dzc = 0.0                            # (iii), to A, with the peak above the unit root
     if Q.cpk > 0
-        uc = (Q.c0 - Q.cpk) / (sg * om)
+        K = peakK(Q, om, sg, -ct)                    # (stretch (iii) has the monotone side's orientation: K as there)
+        uc = (Q.c0 - K) / (sg * om)
         if uc > us
             zcp = sqrt(om * uc * uc - ct * uc); R = 2 * om * uc - ct
-            dzc = 2 * Q.Rt / abs(Q.cpk - Q.c0) * R / (2 * zcp)
+            dzc = 2 * Q.Rt / abs(K - Q.c0) * R / (2 * zcp) / pkscale(Q, W, zcp, uc, sg)
         end
     end
     prevR = r0(sg); p1 = ext ? pst : 1
@@ -1575,10 +1627,30 @@ end
 function raynear(Q::PQ2, L::Float64, sg::Int, W::PWork)
     om = exp(L); ct = sg * Q.c0; r = Q.r; um = ct / (2 * om); zm2 = ct * ct / (4 * om); lam = Q.lam
     sqrt(zm2) > Q.edges[end] && return false
-    Cb = W.Cb
+    Cb = W.Cb; Nb = W.Nb
+    if Q.g02 != 0 && r > 0 && RAYFIX[]
+        # (a fixed start: exp(g0^2 s N/P) has an essential singularity at a zero of P, which revives the integrand far beyond
+        # where |E z| e^{-lam s} is negligible (E carries the start's exp(g0^2 cf), at times e^-80) and as far as the
+        # Laguerre rule reaches (x_32/lam = 110/lam): S and A of the split went to 1e151 and 1e233 there.  So the
+        # whole reach is scanned for a zero of P near the ray and for the integrand growing above its value at the turn)
+        lv0 = 0.0
+        for k in 0:180
+            s = 120 / lam * k / 180
+            z = sqrt(zm2 + om * s * s); E = interpz!(Q, z, Cb, Nb, 1)
+            E == 0 && return false
+            sc = sg < 0 ? complex(s, um) : complex(s, -um)
+            Pv = Cb[r+1, 1]; for m in r:-1:1; Pv = muladd(Pv, sc, Cb[m, 1]); end
+            abs(Pv) < BRK_TAU * max(1.0, abs(sc)^r * abs(Cb[r+1, 1])) && return true
+            Nv = Nb[r, 1]; for m in r-1:-1:1; Nv = muladd(Nv, sc, Nb[m, 1]); end
+            lv = log(abs(E * z)) - log(abs(Pv)) / 2 + Q.g02 * real(sc * Nv / Pv) - lam * s
+            k == 0 && (lv0 = lv)
+            lv > lv0 + RAYGROW && return true
+        end
+        return false
+    end
     for k in 0:60
         s = 40 / lam * k / 60
-        z = sqrt(zm2 + om * s * s); E = interpz!(Q, z, Cb, W.Nb, 1)
+        z = sqrt(zm2 + om * s * s); E = interpz!(Q, z, Cb, Nb, 1)
         (E == 0 || abs(E * z) * exp(-lam * s) < 1e-17) && return false
         sc = sg < 0 ? complex(s, um) : complex(s, -um)
         Pv = Cb[r+1, 1]; for m in r:-1:1; Pv = muladd(Pv, sc, Cb[m, 1]); end
@@ -1586,6 +1658,8 @@ function raynear(Q::PQ2, L::Float64, sg::Int, W::PWork)
     end
     false
 end
+const RAYGROW = 3.0
+const RAYFIX = Ref(true)                             # (false: the break of a fixed start as before)
 """the break L_b of the turning side's table: the ray split below, none above.  At most log(lam ct/THB), and BRK_DELTA below
 the first L, in steps of 0.1 upward from lam u* = 400, at which a zero of P comes near the ray; on the grid of the map"""
 function turnbreak(Q::PQ2, sg::Int)
@@ -1597,6 +1671,48 @@ function turnbreak(Q::PQ2, sg::Int)
     end
     LG0 + floor((Lb - LG0) / WF) * WF
 end
+
+"""the constant K of the peak above the unit root on the monotone side, u_c = (K - a)/om on the root curve u = z^2/K: K = c
+(Q.cpk) for least squares detrending, where the peak's root behaves like mu_1 = i c/z^2; with GLS detrending it is not c
+(cbar = -13.5, c = 5: about 3.33, from 3.31 to 3.7 along z) and is read from the data, K = Re(i sg z^2 mu_1(z_c)) at the
+peak itself (`peakroots`), by a few steps of the fixed point from K = c (the peak was refined at the wrong place: Psi off by
+up to 3e-3 and the table unresolved)"""
+function peakK(Q::PQ2, om::Float64, sg::Int, a::Float64)
+    K = Q.cpk
+    (PKGLS[] && !isempty(Q.pkok) && haskey(Q.kw, :gls) && Q.kw.gls !== nothing) || return K
+    edges = Q.edges; np = length(edges) - 1
+    for _ in 1:6
+        uc = (Q.c0 - K) / (sg * om); z2 = om * uc * uc + a * uc
+        (uc > 0 && z2 > 0) || return K
+        z = sqrt(z2); z < edges[end] || return K
+        p = clamp(searchsortedlast(edges, z), 1, np); Q.pkok[p] || return K
+        j0 = NG * (p - 1); lo, hi = edges[p], edges[p+1]; x = (z - (lo + hi) / 2) / ((hi - lo) / 2)
+        y = 0.0im; den = 0.0
+        @inbounds for h in 1:NG
+            dd = x - GX[h]; dd == 0 && (y = Q.pkY[j0+h]; den = 1.0; break)
+            w = BARYG[h] / dd; den += w; y += w * Q.pkY[j0+h]
+        end
+        Kn = real(im * sg * y / den); Kn > 0 || return K
+        abs(Kn - K) <= 1e-12 * K && return Kn
+        K = Kn
+    end
+    K
+end
+const PKGLS = Ref(true)                              # (false: K = c with GLS too, as before)
+"""the scale of the peak above the unit root with a fixed start: its noncentral factor exp(g0^2 s N/P) has an essential
+singularity at the zero of P that makes the peak, 1 + |g0^2 s N/P| at its centre, times narrower than dzc (from Rt and c):
+DK c = 3, gamma0 = 5 was off by 1e-5 in Psi with the peak split down to dzc/16 only, 1.5e-13 down to dzc/256.
+1 without a fixed start; s = i sg u_c (the monotone side and stretch (iii))"""
+function pkscale(Q::PQ2, W::PWork, z::Float64, uc::Float64, sg::Int)
+    (Q.g02 == 0 || !PKFIX[]) && return 1.0
+    r = Q.r; Cb = W.Cb; Nb = W.Nb
+    E = interpz!(Q, z, Cb, Nb, 1); E == 0 && return 1.0
+    s = sg * im * uc
+    Pv = Cb[r+1, 1]; for m in r:-1:1; Pv = muladd(Pv, s, Cb[m, 1]); end
+    Nv = Nb[r, 1]; for m in r-1:-1:1; Nv = muladd(Nv, s, Nb[m, 1]); end
+    1 + abs(Q.g02 * s * Nv / Pv)
+end
+const PKFIX = Ref(true)                              # (false: a fixed start's peak as without one)
 
 """
     psid(Q, L, sg, W) -> (Psi, dPsi/dL) at om = sg e^L (the monotone parabola, sg c0 <= 0)
@@ -1615,7 +1731,9 @@ function psid(Q::PQ2, L::Float64, sg::Int, W::PWork)
     # the first panel [0, e]: e the largest edge below Rf/4, below 1 and z_m, with the phase of exp(-i lam u) below 8 there
     # (the integrand is analytic in the disk of radius Rf about 0); the panels below e are not summed
     pf = 0
+    nofp = FIXC[] && Q.g02 != 0 && Q.cpk > 0          # (a fixed start above the unit root: neither, `FIXC`)
     for p in 2:np
+        nofp && break
         e = edges[p+1]
         (e < 1 && e <= Q.zm && e <= FPF[] * Rf) || break
         Q.fslot[p] > 0 || continue
@@ -1625,7 +1743,7 @@ function psid(Q::PQ2, L::Float64, sg::Int, W::PWork)
     end
     ext = false; pstart = pf > 0 ? pf + 1 : 1
     if pf == 0                                       # (no such edge: the extrapolation from the octave below z_s, as before)
-        zs = ZSF[] * Rf
+        zs = nofp ? 0.0 : ZSF[] * Rf
         # (a fixed start: also within the scale of its noncentral factor, exp(-i kappa g0^2 u) exp(g0^2 s N/P), about
         # exp(i nu u) near u = 0 with nu <= kappa g0^2 + g0^2 |N_1| (lam - 1/2 = kappa g0^2), which the radius (from the roots
         # mu_k) does not see: at |c g0| >= 80 nu is 60 to 250 times mumax, the fit of the octave was off by up to 2.5e-7 and
@@ -1643,12 +1761,14 @@ function psid(Q::PQ2, L::Float64, sg::Int, W::PWork)
     # the peak above the unit root: u_c = (c0 - c)/(sg om) > 0, of width 2 t*/|c - c0| in u (t* >= Rt)
     zc = -1.0; dzc = 0.0
     if Q.cpk > 0
-        uc = (Q.c0 - Q.cpk) / (sg * om)
+        K = peakK(Q, om, sg, a)
+        uc = (Q.c0 - K) / (sg * om)
         if uc > 0
             zc = sqrt(om * uc * uc + a * uc)
-            dzc = 2 * Q.Rt / abs(Q.cpk - Q.c0) * (2 * om * uc + a) / (2 * zc)
+            dzc = 2 * Q.Rt / abs(K - Q.c0) * (2 * om * uc + a) / (2 * zc) / pkscale(Q, W, zc, uc, sg)
         end
     end
+    fpk = PKFIX[] && Q.g02 != 0                      # (a fixed start: the peak split whatever its width)
     psi = 0.0im; dpsi = 0.0im; te = 0.0im; ted = 0.0im
     prevR = one(ComplexF64)
     if pf > 0
@@ -1662,7 +1782,7 @@ function psid(Q::PQ2, L::Float64, sg::Int, W::PWork)
         dist = zc < lo ? lo - zc : zc > hi ? zc - hi : 0.0
         hh = (hi - lo) / 2; rt = sqrt(a * a + om * (lo + hi)^2)
         bigres = a > 0 && Q.lam * 2 * a * a / rt^3 * hh * hh / 2 > RESMAX[]      # (the parabola s curvature, see `pansplit`)
-        peak = zc > 0 && dist < PKW[2] * (hi - lo) && (dzc < (hi - lo) / PKW[1] ||
+        peak = zc > 0 && dist < PKW[2] * (hi - lo) && (dzc < (hi - lo) / PKW[1] || fpk ||
                (PKROOT[] && dzc < (hi - lo) / PKWM[] && !isempty(Q.pkok) && Q.pkok[p]))
         if !inref && (peak || bigres)
             t1, t2, prevR = pansplit(Q, W, p, peak ? zc : -1.0, dzc, a, om, sg, prevR)
@@ -2156,6 +2276,68 @@ function aosc(T::LTab, lqe::Float64, Y::YN, ybe::Float64)
     abs(a0) > 1e-14 && abs(a1) > 0 && abs(angle(a1 / a0)) > 0.5 * ADEPH[]
 end
 const ADEPH = Ref(0.5)                            # (Inf: the DE tail for A always, as before)
+const APAIR = Ref(true)                           # (false: A's part whatever S's rule, as before; see `yint`)
+"""A's part by Gauss panels in y instead of the DE tail or the rule with Euler where A dies out within APANF times the end
+of its rule (`apanok`).  Far below the unit root with a large fixed start (no deterministic terms, gamma0 = 5, c = -150
+and -300, c0 = 7) A turns fast just past its break and then falls like e^{-b y^2} (from 0.4 at y = 4.5 to 6e-3 at the
+rule's end, 14.2, and 1e-14 at y = 40): the Euler tail and the DE tail, which assume the chirp times a slowly varying
+amplitude, were off by 1e-3 and 7e-2 in J_A (F off by up to 6e-4 and 3e-3, below 0 and not monotone), the table itself
+right to 1e-12"""
+const APAN = Ref(true)
+const APANF = 4.0
+"""A's part by panels (`apanels`)?  With a fixed start only (A of a zero or stationary start falls like a power of y,
+y^{-(2+r)}, and never dies out: as before), where its break's image lies well inside the rule and, with the table built
+down to APANF times the rule's end, |A| at 9 points on [3, 4] times the end is below 1e-12 of its largest at 16 points
+geometric from the break's image to the end (A may die within the first of 17 even ones: DK, gamma0 = 5, c = -300 near
+x*; the table's rounding, about 1e-14 there, sets the floor)"""
+function apanok(Q::PQ2, T::LTab, lqe::Float64, Y::YN, ybe::Float64, hi::Float64)
+    (APAN[] && Q.g02 != 0 && Y.eps < ybe < 0.9 * Y.edges[end]) || return false
+    ye = Y.edges[end]
+    ensure!(Q, T, lqe - 2 * log(APANF * ye) - 1e-9, hi)
+    amax = 0.0
+    for k in 1:16; amax = max(amax, abs(lookupA(T, lqe - 2 * log(ybe * (ye / ybe)^(k / 16)), false))); end
+    amax > 0 || return false
+    for k in 0:8; abs(lookupA(T, lqe - 2 * log(ye * (3 + k / 8)), false)) > 1e-12 * amax && return false; end
+    true
+end
+"""near x* (mode 1, |mu| < MUS): A's part by panels in y (`apanels` with the chirp e^{i mu y^2}) where A dies out, the
+returned end of the panels' reach (0: not, `yrawA_near2` as before).  As `apanok` in the variable y' = sqrt|mu| y of mode 2:
+a fixed start only, the break's image inside the rule's reach mapped to y, y_E = Y_E/sqrt(max|mu|, 1e-4), the table built
+down to 4 y_E and |A| at 9 points on [3, 4] y_E below 1e-12 of its largest at 16 points geometric from y_b to y_E.  (No deterministic
+terms, gamma0 = 5, c = -300, c0 = 7: F above 1 by 4e-5 and not monotone by 8e-5 near x* = -19.1, where A dies out past its
+break as it does away from x*)"""
+function apanok1(Q::PQ2, T::LTab, lq::Float64, mu::Float64, Y::YN, yb::Float64, hi::Float64)
+    APAN[] && Q.g02 != 0 || return 0.0
+    ye = Y.edges[end] / sqrt(max(abs(mu), 1e-4))
+    Y.eps < yb < 0.9 * ye || return 0.0
+    ensure!(Q, T, lq - 2 * log(APANF * ye) - 1e-9, hi)
+    amax = 0.0
+    for k in 1:16; amax = max(amax, abs(lookupA(T, lq - 2 * log(yb * (ye / yb)^(k / 16)), false))); end
+    amax > 0 || return 0.0
+    for k in 0:8; abs(lookupA(T, lq - 2 * log(ye * (3 + k / 8)), false)) > 1e-12 * amax && return 0.0; end
+    APANF * ye
+end
+"""2 int_{ya}^{yz} e^{i s y^2} A(lq - 2 log y) dy (A' + i B with der) by Gauss panels of 16 points, each at most a quarter
+of the chirp's half period (pi/(4 |s| y)) and a quarter of the table's leaf at its start wide; stops once |A| has stayed below 1e-12 of
+its largest for three panels (beyond, A falls like e^{-b y^2})"""
+function apanels(T::LTab, lq::Float64, s::Real, der::Bool, ya::Float64, yz::Float64)
+    gx, gw = GAUSSN[16]; acc = 0.0im; amax = 0.0; nq = 0; a = ya
+    while a < yz
+        L = lq - 2 * log(a); c = floor(Int, (L - LG0) / WF) + 1
+        wl = (LG0 <= L < LTOP && T.map[c] != 0) ? T.w[Int(T.map[c])] : 1.0
+        h = min(pi / (4 * abs(s) * max(a, 1.0)), a * wl / 4, yz - a); hh = h / 2; mid = a + hh
+        t = 0.0im; pm = 0.0
+        @inbounds for g in eachindex(gx)
+            y = mid + hh * gx[g]; v = lookupA(T, lq - 2 * log(y), der)
+            t += gw[g] * cis(s * y * y) * v; pm = max(pm, abs(v))
+        end
+        acc += hh * t; amax = max(amax, pm)
+        nq = pm < 1e-12 * amax ? nq + 1 : 0
+        nq >= 3 && break
+        a += h
+    end
+    2 * acc
+end
 
 """the integral over y of exp(i sg y^2) times Psi (or dPsi/dL) at L = 2 log(|q|/2) - 2 log y, as Im(e^{-i sg pi/4} ...)/pi^1.5.
 On the side where the parabola turns, Psi = S + e^{-i lam u*} A with lam u* = (4 lam ct/q^2) y^2: the chirp term has the
@@ -2168,15 +2350,25 @@ function yint(Q::PQ2, q::Float64, sg::Int, der::Bool, Yin::Union{YN,Nothing} = n
     J = if mode == 0
         yraw(T, lq, sg, der, false, Y)
     elseif mode == 1 && T.turn && !TURNOLD[] && YDE[]
-        (yb < 0.9 * YS.edges[end] ? yheadtail(T, lq, sg, der, false, YS, yb) : yraw(T, lq, sg, der, false, YS, yb)) + yrawA_near2(T, lq, mu, der, Y)
+        yz1 = apanok1(Q, T, lq, mu, Y, yb, hi)        # (near x*, A dies out: by panels in y as well, `apanok1`)
+        (yb < 0.9 * YS.edges[end] ? yheadtail(T, lq, sg, der, false, YS, yb) : yraw(T, lq, sg, der, false, YS, yb)) +
+            (yz1 > 0 ? apanels(T, lq, mu, der, yb, yz1) : yrawA_near2(T, lq, mu, der, Y))
     elseif mode == 1
         yraw(T, lq, sg, der, false, YS, yb) + yrawA_near(T, lq, mu, der, Y)
+    elseif T.turn && !TURNOLD[] && YDE[] && APAIR[] && yb >= YS.edges[end]
+        # (S's rule ends before the break's image (`nhfor`): it integrates S = Psi as if there were no break, and A, which
+        # is zero up to the break, is left out with it.  A's own rule, sized by its image sqrt|mu| y_b, may reach the
+        # break where S's does not (|mu| < 1): then A's part was added without S's jump that cancels it, F off by up to
+        # 1.4e-5 at DK c = 0, c0 = 15 near its 1e-4 point)
+        yraw(T, lq, sg, der, false, YS, yb)
     elseif T.turn && !TURNOLD[] && YDE[]               # (where the break's image lies past the rule, the rule with Euler)
         ybe = exp((lqe - T.lb) / 2); se = mu >= 0 ? 1 : -1
-        ade = ybe < 0.9 * Y.edges[end] && !aosc(T, lqe, Y, ybe)
-        ade || ensure!(Q, T, lqe - Y.ylog[end] - 1e-9, hi)  # (the rule with Euler reads A further down in L)
+        apn = apanok(Q, T, lqe, Y, ybe, hi)              # (A dies out: by panels)
+        ade = !apn && ybe < 0.9 * Y.edges[end] && !aosc(T, lqe, Y, ybe)
+        ade || apn || ensure!(Q, T, lqe - Y.ylog[end] - 1e-9, hi)  # (the rule with Euler reads A further down in L)
         (yb < 0.9 * YS.edges[end] ? yheadtail(T, lq, sg, der, false, YS, yb) : yraw(T, lq, sg, der, false, YS, yb)) +
-            (ade ? yheadtail(T, lqe, se, der, true, Y, ybe) : yraw(T, lqe, se, der, true, Y, ybe)) / sqrt(abs(mu))
+            (ade ? yheadtail(T, lqe, se, der, true, Y, ybe) : apn ? apanels(T, lqe, se, der, ybe, APANF * Y.edges[end]) :
+             yraw(T, lqe, se, der, true, Y, ybe)) / sqrt(abs(mu))
     else
         yraw(T, lq, sg, der, false, YS, yb) + yraw(T, lqe, mu >= 0 ? 1 : -1, der, true, Y, exp((lqe - T.lb) / 2)) / sqrt(abs(mu))
     end
@@ -2447,7 +2639,7 @@ engside(Q::PQ2, q::Float64) = TURNENG[] && Q.c0 > 0 && q < 0
 """has the table of q's side left Psi unresolved beyond UNRESMAX (a fixed start with |c gamma0| above about 30)?  Then the
 engine is called (counted)"""
 const UNRESMAX = Ref(5e-9)                       # (1e-7 before round 3: linear trend, c = -40, g0 = 3 had 3.6e-8 and F off by 1e-8)
-unresolved(Q::PQ2, q::Float64) = (T = Q.tabs[side(q) > 0 ? 1 : 2]; T !== nothing && T.unres > UNRESMAX[])
+unresolved(Q::PQ2, q::Float64) = (T = Q.tabs[side(q) > 0 ? 1 : 2]; T !== nothing && !(T.unres <= UNRESMAX[]))   # (NaN trips it)
 
 """the case string of the package's classical cases ("DK", "DU", "DT"; "SK", "SU", "ST" for the stationary start; a fixed
 start through g0) when the design is one of them, without GLS detrending or a variance path; else nothing"""
@@ -2529,10 +2721,14 @@ function prefill!(Q::PQ2, qs)
         if ingap(Q, q)
             Q.gap === nothing && gapfit!(Q)
         else
-            T, _, mode, Y, _, _, lqe, lo, hi = yplan(Q, q, side(q), nothing); ensure!(Q, T, lo, hi)
-            if mode == 2 && T.turn && !TURNOLD[] && YDE[]    # (as `yint`: the rule with Euler reads A further down in L)
-                ybe = exp((lqe - T.lb) / 2)
-                (ybe < 0.9 * Y.edges[end] && !aosc(T, lqe, Y, ybe)) || ensure!(Q, T, lqe - Y.ylog[end] - 1e-9, hi)
+            T, lq, mode, Y, YS, mu, lqe, lo, hi = yplan(Q, q, side(q), nothing); ensure!(Q, T, lo, hi)
+            if mode == 1 && T.turn && !TURNOLD[] && YDE[]   # (as `yint`: the panels near x* read A further down in L)
+                apanok1(Q, T, lq, mu, Y, exp((lq - T.lb) / 2), hi)
+            end
+            if mode == 2 && T.turn && !TURNOLD[] && YDE[] && !(APAIR[] && exp((2 * log(abs(q) / 2) - T.lb) / 2) >= YS.edges[end])
+                ybe = exp((lqe - T.lb) / 2)                  # (as `yint`: the rule with Euler reads A further down in L)
+                apanok(Q, T, lqe, Y, ybe, hi) || (ybe < 0.9 * Y.edges[end] && !aosc(T, lqe, Y, ybe)) ||
+                    ensure!(Q, T, lqe - Y.ylog[end] - 1e-9, hi)
             end
         end
     end
@@ -2595,12 +2791,14 @@ end # module
 c0 = c against the classical engine the formula is off by 9e-11 at c = 12, 6e-10 at 13, 1e-9 at 14 and 7e-9 to 4e-7 at
 16, whatever its grid, panels or tolerance; dev/parabola/cmax3_t4.txt)"""
 const PAR_CMAX = 12.0
-"""the largest c with a fixed start (gamma0 != 0): above it the table of the formula is left unresolved for gamma0 of
-order one (at c = 4 from gamma0 = 1 with a linear trend, from gamma0 = 2 with an intercept or no deterministic terms; at
-c = 5 from gamma0 = 1), and the old engines, to which such values were handed, are documented to 3e-6 only there and
-refuse some of the cases (intercept, c = 5, gamma0 >= 1.5).  At c <= 3 the tables are resolved for |gamma0| <= 2 in the
-designs tried (none, intercept, linear trend, a break in level and slope; 2 December 2026)"""
-const PAR_CMAX_FIXED = 3.0
+"""the largest c with a fixed start (gamma0 != 0).  Up to c = 3 until 3 December 2026; with a fixed start's peak scaled by
+its essential singularity (`pkscale`, `pkfar`), the turn's step capped by its scale (`turncap`) and the panels summed to
+the grid's first edge above the unit root (FIXC), every law tried resolves and passes F' against f up to c = 4: ten
+designs (no terms, intercept, trends to cubic, breaks A, B, C, two breaks, a function), gamma0 from 0.5 to 5, c0 in {0,
++-2, +-7, c - 1, c - 0.5}.  At c = 4.5
+and 5 a function design (sin) and breaks A and B with gamma0 = 0.5, c0 = 0 trip again, and beyond c = 5 the tables of an
+intercept fail (fixedc5_t4.txt); the old engines are no reference there"""
+const PAR_CMAX_FIXED = 4.0
 const PAR_VKW = (:phi, :hfac, :rule)                 # (the old evaluation's rules: only with verified = true)
 """the checks of a call: the removed keywords engine and method, the keywords that have no meaning without verified =
 true, c <= PAR_CMAX"""

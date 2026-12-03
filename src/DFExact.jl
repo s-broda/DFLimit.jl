@@ -2597,7 +2597,7 @@ GLS-detrended trend case of Elliott, Rothenberg and Stock, cbar = -13.5, zero st
 0 at -Inf, 1 at Inf, NaN at NaN.  The distribution is computed by the formula along parabolas, as `dist_cdf` of the
 package computes it for the case's design (one rule for every case, c and c0; the laws built are cached), for c <= 12
 (beyond, the transform is not resolved in double precision, and an ArgumentError is raised) and, with a fixed start
-g0 != 0, for c <= 3 (beyond, the table of the formula is not resolved for g0 of order one; an ArgumentError).  verified = true: every value
+g0 != 0, for c <= 4 (beyond, the table of the formula is not resolved for g0 of order one; an ArgumentError).  verified = true: every value
 a second time by this engine's checked evaluation (verified = true, the conditional and contour integrals with their
 agreement rules), a warning where the two differ by more than vtol, the formula's value returned; an ArgumentError where
 this engine refuses the case.  The keywords method and engine were removed.  vol (a volatility path, and c a vector of

@@ -14,13 +14,14 @@ errp(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprin
         end
         @test isfinite(ltratio_cdf(0.5, "DK", 12; c0 = 12))
     end
-    @testset "a fixed start above c = 3 is refused" begin
-        for f in (() -> dist_cdf(trend(0), [-2.0], 3.5; start = :fixed, gamma0 = 0.5), () -> dist_pdf(trend(1), [0.0], 9.0; start = :fixed, gamma0 = -1.0),
-                  () -> dist_quantile(trend(-1), 0.5, 4.0; start = :fixed, gamma0 = 2.0), () -> ltratio_cdf(0.0, "DK", 5; g0 = 1.0),
-                  () -> ltratio_pdf(0.0, perron(:C, 0.5), 6; g0 = 0.3), () -> ltratio_icdf(0.05, "DT", 3.01; g0 = 1.5))
-            @test occursin("with a fixed start the distribution is computed for c <= 3", errp(f))
+    @testset "a fixed start above c = 4 is refused" begin
+        for f in (() -> dist_cdf(trend(0), [-2.0], 4.5; start = :fixed, gamma0 = 0.5), () -> dist_pdf(trend(1), [0.0], 9.0; start = :fixed, gamma0 = -1.0),
+                  () -> dist_quantile(trend(-1), 0.5, 5.0; start = :fixed, gamma0 = 2.0), () -> ltratio_cdf(0.0, "DK", 6; g0 = 1.0),
+                  () -> ltratio_pdf(0.0, perron(:C, 0.5), 7; g0 = 0.3), () -> ltratio_icdf(0.05, "DT", 4.01; g0 = 1.5))
+            @test occursin("with a fixed start the distribution is computed for c <= 4", errp(f))
         end
-        @test isfinite(ltratio_cdf(0.5, "DU", 3; g0 = 1.5))                                   # (at the limit: computed)
+        @test isfinite(ltratio_cdf(0.5, "DU", 3; g0 = 1.5))                                   # (below the limit: computed)
+        @test isfinite(dist_cdf(trend(0), [30.0], 4.0; start = :fixed, gamma0 = 2.0)[1])     # (at the limit: computed)
         @test isfinite(dist_cdf(trend(0), [-2.0], 9.0; start = :fixed, gamma0 = 0.0)[1])      # (gamma0 = 0 is the zero start)
         @test isfinite(ltratio_cdf(0.5, "DU", 9))
     end
@@ -199,6 +200,169 @@ errp(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprin
         Fs = [DFLimit.DFExact.ltratio_dist_old(2, x, "DK", -60.0; c0 = 5.0, g0 = 2.0, method = :single, engine = :classical) for x in xs]
         h = 2e-3; fdd = [(-PD.pcdf(Q, x + 2h) + 8 * PD.pcdf(Q, x + h) - 8 * PD.pcdf(Q, x - h) + PD.pcdf(Q, x - 2h)) / (12h) for x in xs]
         @test Q.neng == 0 && maximum(abs, F .- Fs) < 1e-10 && maximum(abs, fdd .- f) < 1e-9
+    end
+    @testset "a fixed start gamma0 = 3 far below the unit root: the ray's Laguerre rule (no longer handed on)" begin
+        # an intercept at c = -60, c0 = 2 and c = -100, c0 = 5, a trend at c = -100, c0 = 5 (|c g0| = 180 to 300): the ray's
+        # integrand falls by 1.5e-4 over the first unit of lam s, which its Gauss-Laguerre rule does not resolve (the ray off
+        # by 3.4e-7, the turning tables unresolved at 6e-9 to 1e-7, every value handed on).  Against the formula on a finer
+        # grid, and the density against the five-point difference of F
+        PD = DP.DFPar
+        for (D, c, c0) in ((trend(0), -60.0, 2.0), (trend(0), -100.0, 5.0), (trend(1), -100.0, 5.0))
+            kw = (; c0, start = :fixed, gamma0 = 3.0)
+            Q = PD.parab2(D, c; kw...)
+            xs = [PD.pquantile(Q, p) for p in (0.01, 0.5, 0.99)]
+            F = PD.pcdf(Q, xs); f = PD.ppdf(Q, xs)
+            Ff = PD.pcdf(PD.parab2(D, c; kw..., gsub = 12, ratio_up = 1.05, phmax = 0.5), xs)
+            fdd = [(h = 2e-3 * min(F[i], 1 - F[i]) / f[i]; (-PD.pcdf(Q, x + 2h) + 8 * PD.pcdf(Q, x + h) - 8 * PD.pcdf(Q, x - h) + PD.pcdf(Q, x - 2h)) / (12h)) for (i, x) in enumerate(xs)]
+            @test Q.neng == 0 && all(T -> T === nothing || T.unres <= PD.UNRESMAX[], Q.tabs)
+            @test maximum(abs, F .- Ff) < 1e-10 && maximum(abs.(fdd .- f) ./ f) < 1e-6
+        end
+    end
+    @testset "a fixed start: the break of the turning table, and NaN trips the guard" begin
+        # break B at 0.3 with a fixed start (c = -7, gamma0 = 2, c0 = 2) and a trend above the unit root (c = 3, gamma0 = 5,
+        # c0 = 7): the ray was taken where it passes near a zero of P, whose essential singularity in exp(g0^2 s N/P) revived
+        # the integrand far beyond where |E z| e^{-lam s} is negligible (S and A to 1e151 and 1e233, tables with NaN, which
+        # passed the guard).  The tables now finite and resolved, F against the formula on a finer grid, f against F's
+        # five-point difference
+        PD = DP.DFPar
+        for (D, c, g0, c0) in ((perron(:B, 0.3), -7.0, 2.0, 2.0), (trend(1), 3.0, 5.0, 7.0))
+            kw = (; c0, start = :fixed, gamma0 = g0)
+            Q = PD.parab2(D, c; kw...)
+            xs = [PD.pquantile(Q, p) for p in (0.01, 0.5, 0.99)]
+            F = PD.pcdf(Q, xs); f = PD.ppdf(Q, xs)
+            Ff = PD.pcdf(PD.parab2(D, c; kw..., gsub = 12, ratio_up = 1.05, phmax = 0.5), xs)
+            fdd = [(h = 2e-3 * min(F[i], 1 - F[i]) / f[i]; (-PD.pcdf(Q, x + 2h) + 8 * PD.pcdf(Q, x + h) - 8 * PD.pcdf(Q, x - h) + PD.pcdf(Q, x - 2h)) / (12h)) for (i, x) in enumerate(xs)]
+            for sg in (1, -1); T = PD.tabof(Q, sg); PD.buildbases!(Q, T, collect(1:PD.NB)); end
+            @test Q.neng == 0 && all(T -> T.unres <= PD.UNRESMAX[], Q.tabs)
+            @test maximum(abs, F .- Ff) < 1e-10 && maximum(abs.(fdd .- f) ./ f) < 1e-6
+        end
+        Q = PD.parab2(trend(0), -5.0; c0 = 2.0); T = PD.tabof(Q, 1); T.unres = NaN
+        @test PD.unresolved(Q, -1.0)
+    end
+    @testset "GLS above the unit root: the peak's constant from the data (no longer handed on)" begin
+        # a trend with GLS detrending (cbar = -13.5) at c = 5, c0 = 0 and -2: the near-zero of P that makes the peak above the
+        # unit root lies at u_c = (c0 - K)/(sg om) with K about 3.33, not c, and the split missed it (the table unresolved at
+        # 3e-3, every value handed on).  Against the formula on a finer grid, f against F's five-point difference
+        PD = DP.DFPar
+        for c0 in (0.0, -2.0)
+            kw = (; c0, gls = -13.5)
+            Q = PD.parab2(trend(1), 5.0; kw...)
+            xs = [PD.pquantile(Q, p) for p in (0.01, 0.5, 0.99)]
+            F = PD.pcdf(Q, xs); f = PD.ppdf(Q, xs)
+            Ff = PD.pcdf(PD.parab2(trend(1), 5.0; kw..., gsub = 12, ratio_up = 1.05, phmax = 0.5), xs)
+            fdd = [(h = 2e-3 * min(F[i], 1 - F[i]) / f[i]; (-PD.pcdf(Q, x + 2h) + 8 * PD.pcdf(Q, x + h) - 8 * PD.pcdf(Q, x - h) + PD.pcdf(Q, x - 2h)) / (12h)) for (i, x) in enumerate(xs)]
+            for sg in (1, -1); T = PD.tabof(Q, sg); PD.buildbases!(Q, T, collect(1:PD.NB)); end
+            @test Q.neng == 0 && all(T -> T.unres <= PD.UNRESMAX[], Q.tabs)
+            @test maximum(abs, F .- Ff) < 1e-10 && maximum(abs.(fdd .- f) ./ f) < 1e-6
+        end
+    end
+    @testset "a fixed start above the unit root: the peak's essential singularity (no longer handed on)" begin
+        # a trend at c = 3, gamma0 = 5, c0 = 0 and no deterministic terms at c = 3, gamma0 = 5, c0 = 2: the start's factor
+        # exp(g0^2 s N/P) makes the peak about 45 times narrower than 2 Rt/|c - c0|, and reaches panels the closing-in did not
+        # split (F' - f off by 7e-6 with the guard silent, the table of no terms unresolved at 2e-5).  Against the formula on
+        # a finer grid, f against F's five-point difference
+        PD = DP.DFPar
+        for (D, c0) in ((trend(1), 0.0), (trend(-1), 2.0))
+            kw = (; c0, start = :fixed, gamma0 = 5.0)
+            Q = PD.parab2(D, 3.0; kw...)
+            xs = [PD.pquantile(Q, p) for p in (0.01, 0.5, 0.99)]
+            F = PD.pcdf(Q, xs); f = PD.ppdf(Q, xs)
+            Qf = PD.parab2(D, 3.0; kw..., gsub = 12, ratio_up = 1.05, phmax = 0.5)
+            Ff = PD.pcdf(Qf, xs); ff = PD.ppdf(Qf, xs)
+            fdd = [(h = 2e-3 * min(F[i], 1 - F[i]) / f[i]; (-PD.pcdf(Q, x + 2h) + 8 * PD.pcdf(Q, x + h) - 8 * PD.pcdf(Q, x - h) + PD.pcdf(Q, x - 2h)) / (12h)) for (i, x) in enumerate(xs)]
+            for sg in (1, -1); T = PD.tabof(Q, sg); PD.buildbases!(Q, T, collect(1:PD.NB)); end
+            @test Q.neng == 0 && all(T -> T.unres <= PD.UNRESMAX[], Q.tabs)
+            @test maximum(abs, F .- Ff) < 1e-11 && maximum(abs.(f .- ff) ./ ff) < 1e-8 && maximum(abs.(fdd .- f) ./ f) < 1e-6
+        end
+    end
+    @testset "a fixed start: the ray's rules near the essential singularity (no longer handed on)" begin
+        # a cubic trend at c = 3, gamma0 = 5, c0 = 2: exp(g0^2 s N/P) changes on |P/P'|/(1 + |g0^2 s N/P|) along the ray, which
+        # its panels (capped at 3|P/P'|) did not resolve just below the break (the ray off by 1.3e-7, the turning table
+        # unresolved at 5e-9, 230 values handed on).  Against the formula on a finer grid
+        PD = DP.DFPar
+        kw = (; c0 = 2.0, start = :fixed, gamma0 = 5.0)
+        Q = PD.parab2(trend(3), 3.0; kw...)
+        xs = [PD.pquantile(Q, p) for p in (0.01, 0.5, 0.99)]
+        F = PD.pcdf(Q, xs)
+        Ff = PD.pcdf(PD.parab2(trend(3), 3.0; kw..., gsub = 12, ratio_up = 1.05, phmax = 0.5), xs)
+        for sg in (1, -1); T = PD.tabof(Q, sg); PD.buildbases!(Q, T, collect(1:PD.NB)); end
+        @test Q.neng == 0 && all(T -> T.unres <= PD.UNRESMAX[], Q.tabs) && maximum(abs, F .- Ff) < 1e-10
+    end
+    @testset "the turning side's rules in y: S and A agree on the break" begin
+        # no deterministic terms, c = 0, c0 = 15: where the break's image y_b lies just past the end of S's rule and its
+        # image for A (sqrt|mu| y_b) just before the end of A's larger rule, A's part was added without the jump of S that
+        # cancels it: F jumped by 1.5e-5 at x = -35.13 and oscillated beyond.  Across the window, against the windowed route
+        PD = DP.DFPar
+        Q = PD.parab2(trend(-1), 0.0; c0 = 15.0)
+        xs = collect(range(-35.3, -34.9, length = 21))
+        F = PD.pcdf(Q, xs)
+        PD.TURNOLD[] = true
+        Fo = try; PD.pcdf(PD.parab2(trend(-1), 0.0; c0 = 15.0), xs); finally; PD.TURNOLD[] = false; end
+        @test Q.neng == 0 && minimum(diff(F)) > 0 && maximum(abs, F .- Fo) < 1e-12
+    end
+    @testset "a large fixed start far below the unit root: A dies out past its break" begin
+        # no deterministic terms, gamma0 = 5, c = -150 and -300, c0 = 7 (|c g0| = 750 and 1500): A falls like e^{-b y^2} past
+        # its break, which the Euler and DE tails of the rule in y do not resolve (F off by up to 3e-3, below 0 and not
+        # monotone in the lower tail, F' - f off by 2e-2 at the 1e-4 point; the tables right; near x* by 9e-5).  F in [0, 1]
+        # and monotone across the law (to 1e-10 where F is 1 beyond x*), and f against F's five-point difference
+        PD = DP.DFPar
+        for c in (-150.0, -300.0)
+            Q = PD.parab2(trend(-1), c; c0 = 7.0, start = :fixed, gamma0 = 5.0)
+            xs = [PD.pquantile(Q, p) for p in (1e-4, 0.01, 0.5, 0.99, 1 - 1e-4)]
+            g = collect(range(xs[1] - 2, 0.0, length = 200)); F = PD.pcdf(Q, g)
+            Fx = PD.pcdf(Q, xs); f = PD.ppdf(Q, xs)
+            fdd = [(h = 2e-3 * min(Fx[i], 1 - Fx[i]) / f[i]; (-PD.pcdf(Q, x + 2h) + 8 * PD.pcdf(Q, x + h) - 8 * PD.pcdf(Q, x - h) + PD.pcdf(Q, x - 2h)) / (12h)) for (i, x) in enumerate(xs)]
+            @test Q.neng == 0 && minimum(F) > -1e-9 && maximum(F) < 1 + 1e-9 && minimum(diff(F)) > -1e-9
+            @test maximum(abs.(fdd .- f) ./ f) < 1e-6 && xs[end] < xs[end-1] + 5
+        end
+    end
+    @testset "a fixed start above the unit root: the panels near z = 0 summed, not extrapolated" begin
+        # an intercept at c = 5, gamma0 = 5 and c = 6, gamma0 = 1, c0 = 0 (beyond the user functions' limit for a fixed start,
+        # through parab2): the first panel's interpolated data and the extrapolation from an octave near z = 0 left the
+        # monotone table unresolved (1e-7) and F' - f off by 2e-5 and 6e-6.  The tables resolved, f against F's five-point
+        # difference, F against the formula on a finer grid
+        PD = DP.DFPar
+        for (c, g0) in ((5.0, 5.0), (6.0, 1.0))
+            kw = (; c0 = 0.0, start = :fixed, gamma0 = g0)
+            Q = PD.parab2(trend(0), c; kw...)
+            xs = [PD.pquantile(Q, p) for p in (0.01, 0.5, 0.99)]
+            F = PD.pcdf(Q, xs); f = PD.ppdf(Q, xs)
+            Ff = PD.pcdf(PD.parab2(trend(0), c; kw..., gsub = 12, ratio_up = 1.05, phmax = 0.5), xs)
+            fdd = [(h = 2e-3 * min(F[i], 1 - F[i]) / f[i]; (-PD.pcdf(Q, x + 2h) + 8 * PD.pcdf(Q, x + h) - 8 * PD.pcdf(Q, x - h) + PD.pcdf(Q, x - 2h)) / (12h)) for (i, x) in enumerate(xs)]
+            @test Q.neng == 0 && all(T -> T === nothing || T.unres <= PD.UNRESMAX[], Q.tabs)
+            @test maximum(abs, F .- Ff) < 1e-9 && maximum(abs.(fdd .- f) ./ f) < 1e-6
+        end
+    end
+    @testset "a fixed start with c0 just below c: the turn's panels near a zero of P (no longer handed on)" begin
+        # an intercept and no deterministic terms at c = 3, gamma0 = 5, c0 = 2.75 and 2.9: a zero of P lies near the turn,
+        # where exp(g0^2 s N/P) changes on |P/P'|/(1 + |g0^2 s N/P|), which the turn's panels (up to 0.5 in theta) did not
+        # resolve (S off by 2.6e-5, the turning table unresolved at 1e-8 to 2e-6, F' - f off by 5e-4 at c0 = 2.9, values
+        # handed on).  The tables resolved, f against F's five-point difference, F against the formula on a finer grid
+        PD = DP.DFPar
+        for (D, c0) in ((trend(0), 2.75), (trend(-1), 2.9))
+            kw = (; c0, start = :fixed, gamma0 = 5.0)
+            Q = PD.parab2(D, 3.0; kw...)
+            xs = [PD.pquantile(Q, p) for p in (0.01, 0.5, 0.99)]
+            F = PD.pcdf(Q, xs); f = PD.ppdf(Q, xs)
+            Ff = PD.pcdf(PD.parab2(D, 3.0; kw..., gsub = 12, ratio_up = 1.05, phmax = 0.5), xs)
+            fdd = [(h = 2e-3 * min(F[i], 1 - F[i]) / f[i]; (-PD.pcdf(Q, x + 2h) + 8 * PD.pcdf(Q, x + h) - 8 * PD.pcdf(Q, x - h) + PD.pcdf(Q, x - 2h)) / (12h)) for (i, x) in enumerate(xs)]
+            for sg in (1, -1); T = PD.tabof(Q, sg); PD.buildbases!(Q, T, collect(1:PD.NB)); end
+            @test Q.neng == 0 && all(T -> T.unres <= PD.UNRESMAX[], Q.tabs)
+            @test maximum(abs, F .- Ff) < 3e-10 && maximum(abs.(fdd .- f) ./ f) < 1e-6
+        end
+    end
+    @testset "the peak above the unit root at the turn (c0 = 2c)" begin
+        # a quadratic trend at c = 3.5, c0 = 7 and an intercept at c = 2, c0 = 4: the peak u_c = (c0 - c)/om lies on the turn
+        # u_m = c0/(2 om), where dz/du = 0, its width in z came out 0 and the closing-in about it never ended.  Values in a
+        # few seconds, F against the formula on a finer grid, f against F's five-point difference
+        PD = DP.DFPar
+        for (D, c, c0) in ((trend(2), 3.5, 7.0), (trend(0), 2.0, 4.0))
+            Q = PD.parab2(D, c; c0)
+            t = @elapsed (xs = [PD.pquantile(Q, p) for p in (0.01, 0.5, 0.99)]; F = PD.pcdf(Q, xs); f = PD.ppdf(Q, xs))
+            Ff = PD.pcdf(PD.parab2(D, c; c0, gsub = 12, ratio_up = 1.05, phmax = 0.5), xs)
+            fdd = [(h = 2e-3 * min(F[i], 1 - F[i]) / f[i]; (-PD.pcdf(Q, x + 2h) + 8 * PD.pcdf(Q, x + h) - 8 * PD.pcdf(Q, x - h) + PD.pcdf(Q, x - 2h)) / (12h)) for (i, x) in enumerate(xs)]
+            @test t < 60 && Q.neng == 0 && maximum(abs, F .- Ff) < 1e-10 && maximum(abs.(fdd .- f) ./ f) < 1e-6
+        end
     end
     @testset "a vector of arguments over the threads: the scalar calls" begin
         xs = collect(range(-4.0, 1.0, length = 200))

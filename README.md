@@ -54,7 +54,7 @@ parabolas of the lead paper's inversion formula ("One method for the t-ratio's d
 method or engine, and the keywords `method` and `engine` of versions up to 0.5.0 raise an `ArgumentError`.
 `verified = true` computes every value a second time by the old checked engines and warns where the two differ by more
 than `vtol` (1e-9 by default); where the old engines refuse the case it raises an `ArgumentError`. The distribution is
-computed for c <= 12, and with a fixed start (`g0`, `gamma0` not zero) for c <= 3; beyond, these functions raise an
+computed for c <= 12, and with a fixed start (`g0`, `gamma0` not zero) for c <= 4; beyond, these functions raise an
 `ArgumentError` (the transform is no longer resolved in double precision). `x`, `y` and the probabilities `p` may be arrays. The boundary `bnd` of `ltratio_region` is a NamedTuple (or a
 Dict): `(type = "line", a, b)`, `(type = "parabola", x, c0)`, `(type = "wap", k, omega)` or `(type = "fun", g)` with
 `g` a function of a scalar, optionally with `v0` and `brks`.
@@ -94,11 +94,12 @@ Values come from the old engines in three situations only. A normal component (`
 the package (`ltratio_mom`, `coef_cdf` and its companions, `ltratio_lincdf`, `power_envelope`, `ltratio_region`, the
 ADFmax functions, the point-optimal statistic) are computed as before. `verified = true` adds a second evaluation by
 the old checked engines, the classical engine for a case string and the general engine otherwise, and compares. And
-where the table of a law is not resolved (the kind known: a fixed start of gamma0 = 3 with c0 != 0 from |c gamma0| = 180, with an
-intercept or a trend, on the side on which the parabola turns), the value is handed to those engines with a warning
-that names the case; with an intercept the general engine refuses such a law, and the call is an error. Above c = 12 the six functions raise an `ArgumentError`, and with a fixed start above c = 3: there the
-table is left unresolved for a start of order one (at c = 4 from gamma0 = 1 with a linear trend), and the old engines
-are documented to 3e-6 only and refuse some of the cases.
+where the table of a law is not resolved, the value is handed to those engines with a warning that names the case: in
+a sweep of 2,253 laws over the package's range (every kind of design, the three starts, c from -550 to 12, c0 up to
++-15, gamma0 up to 5) this happens only at arguments within 1e-7 of zero for a fixed start with c0 = 0 and
+|c gamma0| of 750 and more. Above c = 12 the six functions raise an `ArgumentError`, and with a fixed start above
+c = 4: beyond, the tables of some designs fail, and the old engines are documented to 3e-6 only and refuse some of
+the cases.
 
 ## Two engines
 

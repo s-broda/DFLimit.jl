@@ -27,9 +27,19 @@
   the rest are bit for bit those of before. On the side on which the parabola turns two rules were corrected: near
   x* far below the unit root (off by 5e-9 at c = -80, c0 = 2 with no deterministic terms), and the tail of the
   oscillating part with a fixed start far below the unit root (F off by 2e-5 at gamma0 = 2, c = -60, c0 = 5).
+- **Nothing handed to the old engines** (December 3, 2026, evening). The remaining laws whose tables were not
+  resolved are computed by the formula: fixed starts far below the unit root (gamma0 = 3 from |c gamma0| = 180, and
+  to |c gamma0| above 1,000), fixed starts above the unit root, and GLS detrending above it; each was a rule of
+  quadrature (the ray's rule near a zero of the determinant and where its integrand falls fast, the peak above the
+  unit root, the oscillating part where it dies out). A fixed start is computed up to c = 4 (3 before). Two
+  corrections reach laws with a zero start: on the side on which the parabola turns with a large c0, the two parts of
+  the tabulated function could disagree on where the table breaks, in windows of about 1% of the argument (no
+  deterministic terms, c = 0, c0 = 15: F off by 1.5e-5 near its 1e-4 point, and not monotone there, in the version
+  pushed earlier the same day); and with c0 = 2c exactly a loop did not end (any start; it predates the new route).
+  Every other law with a zero or a stationary start returns the values of before bit for bit.
 - **Breaking.** The keywords `engine` and `method` are removed from these six functions (an `ArgumentError` names
-  them); no engine is chosen by speed any more. A fixed start (gamma0 != 0) with c > 3 is refused (the table is not
-  resolved there for a start of order one, and the old engines are not reliable). c > 12 is refused (the transform is not resolved in double precision
+  them); no engine is chosen by speed any more. A fixed start (gamma0 != 0) with c > 4 is refused (the tables of some
+  designs fail beyond, and the old engines are not reliable). c > 12 is refused (the transform is not resolved in double precision
   beyond; the old engines went to 16 or 20 and were unreliable there). The quantile searches start at `x0 = -1.5` and
   stop at `tol = 1e-11`.
 - **`verified = true`** is a second evaluation by the old checked engines (the classical engine for a case string, the
@@ -37,7 +47,7 @@
   engines refuse the case.
 - **What still comes from the old engines:** a normal component (`rho != 1`), the other functions (`ltratio_mom`,
   `coef_*`, `ltratio_lincdf`, `power_envelope`, `ltratio_region`, `adfmax_*`, `pt_*`), and the few laws whose table is
-  not resolved (the kind known: a fixed start of gamma0 = 3 with c0 != 0 from |c gamma0| = 180), with a
+  not resolved (found only within 1e-7 of zero for a fixed start with c0 = 0 and |c gamma0| >= 750), with a
   warning that names the case. The old functions remain as `DFLimit.DFDet.dist_cdf_old`, `dist_pdf_old`,
   `dist_quantile_old` and `DFLimit.DFExact.ltratio_dist_old`, `ltratio_icdf_old`.
 - Built laws are cached (eight of them; `DFLimit.DFDet.empty_caches!()`), and a vector of arguments goes over the
