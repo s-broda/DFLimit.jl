@@ -11,8 +11,12 @@
   GLS detrending, the statistic that detrends first and variance paths with a scalar or a vector c. For the designs of
   the lead paper's tables the distribution function at 1,000 arguments takes 11 to 21 ms from scratch on one thread
   (6 to 15 ms on four) and a further value about ten microseconds; on the side on which the parabola turns back (c0 > 0
-  with x < 0, c0 < 0 with x > 0) the first value takes 70 to 170 ms on one thread, several times the old engines' time
-  for a single value, and a further one 0.1 to 0.2 ms.
+  with x < 0, c0 < 0 with x > 0) the first value takes 5 to 10 ms on one thread and a further one about ten
+  microseconds as well. On that side the oscillating part of the tabulated function is separated at the turn of the
+  parabola by a ray on which it decays (before December 3, 2026 by a smooth window, at 70 to 170 ms for a first value
+  and 0.1 to 0.2 ms for a further one; `DFLimit.DFDet.DFPar.TURNOLD[] = true` restores that computation). Above the
+  unit root with c0 > c the values are no longer handed to the old engines; with an intercept, c = 4 and c0 = 6 the
+  window was off by 5e-9.
 - **Breaking.** The keywords `engine` and `method` are removed from these six functions (an `ArgumentError` names
   them); no engine is chosen by speed any more. A fixed start (gamma0 != 0) with c > 3 is refused (the table is not
   resolved there for a start of order one, and the old engines are not reliable). c > 12 is refused (the transform is not resolved in double precision
@@ -23,7 +27,7 @@
   engines refuse the case.
 - **What still comes from the old engines:** a normal component (`rho != 1`), the other functions (`ltratio_mom`,
   `coef_*`, `ltratio_lincdf`, `power_envelope`, `ltratio_region`, `adfmax_*`, `pt_*`), and the few laws whose table is
-  not resolved (some fixed starts with a large |c g0|; no deterministic terms with c >= 7 and c0 near c), with a
+  not resolved (fixed starts with |c g0| of 80 and more; no deterministic terms with c >= 10 and c0 just below c at positive arguments), with a
   warning that names the case. The old functions remain as `DFLimit.DFDet.dist_cdf_old`, `dist_pdf_old`,
   `dist_quantile_old` and `DFLimit.DFExact.ltratio_dist_old`, `ltratio_icdf_old`.
 - Built laws are cached (eight of them; `DFLimit.DFDet.empty_caches!()`), and a vector of arguments goes over the

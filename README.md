@@ -80,10 +80,12 @@ a function of omega alone, is tabulated in log|omega| where an argument needs it
 function or of the density is then one integral of a kernel that is the same for every law.
 
 The first value of a law pays for the table: 2 to 13 ms for the designs of the lead paper's tables on one thread, and
-70 to 170 ms on the side on which the parabola turns back (c0 > 0 with x < 0, c0 < 0 with x > 0), where it is several
-times the cost of the old engines for a single value. Every further value takes about ten microseconds (0.1 to 0.2 ms on
-that side). The whole distribution function at 1,000 arguments takes 11 to 21 ms from scratch on one thread and 6 to 15
-ms on four, for those designs (December 1, 2026, on mains power; `dev/parabola_src/verify5_t1.txt`, `verify5_t4.txt`).
+5 to 10 ms on the side on which the parabola turns back (c0 > 0 with x < 0, c0 < 0 with x > 0). Every further value
+takes about ten microseconds on either side. The whole distribution function at 1,000 arguments takes 11 to 21 ms from
+scratch on one thread and 6 to 15 ms on four, for those designs (December 1, 2026, on mains power), and 17 to 32 ms
+(10 to 20 on four) on the side on which the parabola turns (December 3, 2026, on mains power; thirteen laws with c0 != 0).
+There the function of omega has an oscillating part, which is separated at the turn of the parabola by a ray on which
+it decays, and the two smooth parts are tabulated.
 The last eight laws are kept in a cache, so that a loop of scalar calls does not rebuild the table
 (`DFLimit.DFDet.empty_caches!()` clears it), and a vector of arguments is spread over the threads. The quantiles are
 found by a safeguarded Newton search from `x0 = -1.5` to `tol = 1e-11`.
@@ -92,8 +94,8 @@ Values come from the old engines in three situations only. A normal component (`
 the package (`ltratio_mom`, `coef_cdf` and its companions, `ltratio_lincdf`, `power_envelope`, `ltratio_region`, the
 ADFmax functions, the point-optimal statistic) are computed as before. `verified = true` adds a second evaluation by
 the old checked engines, the classical engine for a case string and the general engine otherwise, and compares. And
-where the table of a law is not resolved (a few fixed starts with a large |c g0|, and no deterministic terms with c >= 7
-and c0 near c on the side on which the parabola turns), the value is handed to those engines with a warning that names
+where the table of a law is not resolved (fixed starts with |c g0| of 80 and more, and no deterministic terms with c >= 10
+and c0 just below c at positive arguments), the value is handed to those engines with a warning that names
 the case. Above c = 12 the six functions raise an `ArgumentError`, and with a fixed start above c = 3: there the
 table is left unresolved for a start of order one (at c = 4 from gamma0 = 1 with a linear trend), and the old engines
 are documented to 3e-6 only and refuse some of the cases.

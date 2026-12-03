@@ -71,6 +71,53 @@ errp(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprin
         @test abs(ltratio_cdf(-2.0, "DU", -5; c0 = 2.0) - DP.dist_cdf_old(trend(0), [-2.0], -5.0; c0 = 2.0)[1]) < 1e-10   # (the classical engine: 3.6e-10)
         @test ltratio_pdf(-2 * sqrt(2.0), "DK", 0; c0 = 2.0, g0 = 1.0) == Inf
     end
+    @testset "the turning side: the ray split against the windowed split (TURNOLD)" begin
+        # the split closed by the ray from the turn (TURNOLD[] = false, the default) against the windowed split of version 0.6.0
+        # (TURNOLD[] = true), on the side on which the parabola turns: c0 > 0 with q < 0 (with x* and its neighbourhood)
+        # and c0 < 0 with q > 0; the designs, starts (a fixed start with |c g0| = 30: no interpolated stretch) and a variance path
+        PD = DP.DFPar
+        cases = ((trend(-1), 0.0, (; c0 = 2.0)), (trend(0), -7.0, (; c0 = 2.0)), (trend(1), -11.0, (; c0 = 3.3)),
+                 (trend(-1), -2.0, (; c0 = 8.0)), (trend(0), -6.0, (; start = :stationary, c0 = 4.0)),
+                 (trend(0), -8.0, (; start = :fixed, gamma0 = 0.6, c0 = 2.4)), (trend(-1), 0.0, (; start = :fixed, gamma0 = 1.0, c0 = 2.0)),
+                 (perron(:A, 0.62), -3.0, (; c0 = 2.7)), (trend(1), -9.0, (; vol = volpath([0.2, 0.7], [1.0, 0.4, 2.5]), c0 = 1.1)),
+                 (trend(0), 2.0, (; c0 = 2.0)), (trend(0), -7.0, (; c0 = -7.0)), (trend(1), -2.0, (; c0 = -15.0)),
+                 (trend(1), -13.5, (; gls = -13.5, c0 = 1.6)), (trend(0), -30.0, (; start = :fixed, gamma0 = 1.0, c0 = 2.0)))
+        for (D, c, kw) in cases
+            Qn = PD.parab2(D, c; kw...)
+            xs = if Qn.c0 > 0
+                xst = -2 * sqrt(Qn.lam * Qn.c0)
+                [-7.0, -5.0, -3.5, -2.6, -1.8, -1.1, -0.6, -0.15, xst * (1 - 1e-3), xst * (1 + 1e-3), xst * 0.97, xst * 1.03]
+            else
+                [0.15, 0.6, 1.1, 1.8, 2.6, 3.5, 5.0, 7.0]
+            end
+            Fn = PD.pcdf(Qn, xs); fn = PD.ppdf(Qn, xs)
+            PD.TURNOLD[] = true
+            Qo = try; PD.parab2(D, c; kw...); finally; PD.TURNOLD[] = false; end
+            PD.TURNOLD[] = true
+            Fo, fo = try; PD.pcdf(Qo, xs), PD.ppdf(Qo, xs); finally; PD.TURNOLD[] = false; end
+            @test Qn.neng == 0 && Qo.neng == 0
+            @test maximum(abs, Fn .- Fo) < 1e-10
+            @test maximum(abs.(fn .- fo) ./ max.(1, abs.(fo))) < 1e-8
+            Tn = Qn.tabs[Qn.c0 > 0 ? 1 : 2]
+            @test Tn.turn && isfinite(Tn.lb) && Tn.unres <= PD.UNRESMAX[]    # (the new route: a break, a resolved table)
+        end
+    end
+    @testset "the turning side above the unit root with c0 > c (no longer handed on)" begin
+        # no deterministic terms, c = 7, c0 = 8: the peak at u_c = (c0 - c)/om lies on the turning stretches; the windowed
+        # split handed every value to the classical engine.  And c = 11, c0 = 12 at the far arguments (the 1e-4 point is
+        # -1.1e4), where the break's image lies past the longest rule in y.
+        PD = DP.DFPar
+        Q = PD.parab2(trend(-1), 7.0; c0 = 8.0)
+        xs = collect(range(PD.pquantile(Q, 1e-4), -0.15, length = 12)); xst = -2 * sqrt(Q.lam * 8.0); push!(xs, xst * 0.99, xst * 1.01)
+        F = PD.pcdf(Q, xs)
+        Fc = [DFLimit.DFExact.ltratio_dist_old(2, x, "DK", 7.0; c0 = 8.0, engine = :classical) for x in xs]
+        @test Q.neng == 0 && maximum(abs, F .- Fc) < 1e-10
+        Q = PD.parab2(trend(-1), 11.0; c0 = 12.0)
+        xs = [PD.pquantile(Q, p) for p in (1e-6, 1e-4, 0.05)]
+        F = PD.pcdf(Q, xs)
+        Fc = [DFLimit.DFExact.ltratio_dist_old(2, x, "DK", 11.0; c0 = 12.0, engine = :classical) for x in xs]
+        @test xs[2] < -1000 && Q.neng == 0 && maximum(abs, F .- Fc) < 1e-10
+    end
     @testset "a vector of arguments over the threads: the scalar calls" begin
         xs = collect(range(-4.0, 1.0, length = 200))
         for (D, c, kw) in ((trend(0), -5.0, (;)), (trend(-1), 0.0, (; c0 = 2.0)), (trend(1), -10.0, (; start = :stationary)))

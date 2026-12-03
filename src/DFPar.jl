@@ -6,7 +6,9 @@
 #   Psi(om)   = int_0^inf [ phi(u, om u^2 - c0 u) - 1{u < 1} ] du/u,
 #
 # the density the same with dPsi/dlog|om| in place of Psi, times -2/q; where the parabola turns (sg c0 > 0) Psi is split
-# into S + exp(-i lam c0/om) A with S and A smooth.  The source of the prototype Parab2.jl (round three; the development branch `parabola`), which documents
+# into S + exp(-i lam c0/om) A with S and A smooth: at the turn u_m = u*/2, the split closed by the steepest-descent ray of
+# exp(-i lam u) from the turn (`psid_ray`; the windowed split of version 0.6.0, `psid_split`, with TURNOLD[] = true).
+# The source of the prototype Parab2.jl (round three; the development branch `parabola`), which documents
 # the rules (the grid in z, the lazy tables in L = log|om|, the rule in y, the turning side, the gap about q = 0) and
 # their checks; here the module of the package, called by dist_cdf, dist_pdf, dist_quantile and the t-ratio functions
 # of DFLimit (`par_dist`, `par_quantile` below the module).
@@ -403,10 +405,11 @@ mutable struct PWork
     zb::Vector{Float64}; Eb::Vector{ComplexF64}; Cb::Matrix{ComplexF64}; Nb::Matrix{ComplexF64}   # a sub-panel's data
     sube::Vector{Float64}
     D2::Vector{Float64}; CH::Vector{Float64}; OC::Vector{Float64}    # u - u*, chi and 1 - chi at the nodes (the turning side)
+    ted::Vector{Float64}; tE::Vector{ComplexF64}; tC::Matrix{ComplexF64}; tN::Matrix{ComplexF64}   # the turn's mirrored panels and data (`thetasum2`)
 end
 PWork(r::Int = 6) = PWork(zeros(ComplexF64, NG), zeros(ComplexF64, NG), zeros(ComplexF64, NG), zeros(NG), zeros(NG), zeros(NG), zeros(NG),
                           zeros(ComplexF64, NG), zeros(NG), zeros(ComplexF64, NG), zeros(ComplexF64, r + 1, NG), zeros(ComplexF64, max(r, 1), NG), Float64[],
-                          zeros(NG), zeros(NG), zeros(NG))
+                          zeros(NG), zeros(NG), zeros(NG), Float64[], zeros(ComplexF64, 32NG), zeros(ComplexF64, r + 1, 32NG), zeros(ComplexF64, max(r, 1), 32NG))
 
 "the radius about z = 0 within which the integrand is analytic, for om and a = -sg c0 >= 0"
 function radius(Q::PQ2, om::Float64, a::Float64)
@@ -1024,6 +1027,495 @@ function psid_split(Q::PQ2, L::Float64, sg::Int, W::PWork)
 end
 const TFP = Ref(true); const TFPZ = Ref(0.5); const TFPH = Ref(1.0)
 
+# ------------------------------------------------------------------ the turning side by the ray at the turn ---------
+# The split of Psi at the turn u_m = u*/2, closed by the steepest-descent ray of exp(-i lam u) from the turn, u = u_m - i s
+# (s >= 0), on which w = -sg (z_m^2 + om s^2) is real, so that the data of the grid in z apply at z = sqrt(z_m^2 + om s^2):
+#
+#   S = log u_m + int_0^{u_m} [phi - 1] du/u + E,      e^{-i lam u*} A = int_{u_m}^inf phi du/u - E,
+#   E = int_{u_m}^{u_m - i inf} phi du/u = -i e^{-i lam u_m} int_0^inf e^{-lam s} psi(u_m - i s, z(s)) ds/(u_m - i s).
+#
+# S is the integral from 0 to the deep end of the ray and A that from the deep end to infinity, so that neither has an end
+# point with a non-negligible integrand but u = 0 (S, not oscillating) and the neighbourhood of u* (A): neither carries a
+# chirp, and no window is needed (that of `psid_split` leaves chirps in both, alive to lam u* = 267).  Where c0 > 0 a zero
+# of D(iu, iw(u)) lies below the real axis and crosses the ray as om grows (near om = 1/2 for the case DK), where S and A
+# jump; the split is therefore made only below a break L_b (`turnbreak`: below that crossing and below lam u* = THB), and
+# above it S = Psi, A = 0.  S and A jump at L_b, and the rules in y split the one panel that contains its image (`yraw`,
+# `yrawA_near`).  TURNOLD[] = true restores the windowed split (`psid_split`) with its rules YT and `srule`.
+const TURNOLD = Ref(false)
+const TZSTEP = Ref(2.0)                              # the turn's step in z, at most TZSTEP grid panels (0.5 in psid_split; the data are analytic: 2 leaves S, A to 1e-12)
+const THMAX = Ref(0.5)                               # the turn's panels at most THMAX wide in theta (0.3 in psid_split)
+const TEXT = Ref(true)                               # (false: no extrapolation below z_s on the turning stretches, a check)
+const TFPR = Ref(true)                               # (false: the radius of `psid_split` for the first panel, a check)
+const THB = 1.5                                      # no split where lam u* <= THB
+const BRK_TAU = 0.3                                  # a zero of P is near the ray where |P(sc)| < BRK_TAU max(1, |sc|^r |P_r|)
+const BRK_DELTA = 0.15                               # the break this far below the first L (steps of 0.1) at which one is near
+const RAYTAU = 0.35                                  # the Laguerre rule on the ray only where that ratio stays above RAYTAU
+const LAGMIN = 6.0                                   # the ray by Gauss-Laguerre where lam u_m >= LAGMIN, by Gauss-Legendre panels below
+
+"""one grid panel of a turning stretch, all to S (kind 1, with the -1 of the regularisation) or all to A (kinds 2, 3,
+demodulated: the phase -lam (u - u*), no regularisation)"""
+function pansumR(Q::PQ2, W::PWork, zs, Es, Cs, Ns, j0::Int, lo::Float64, hi::Float64, ct::Float64, om::Float64, sigma::Int,
+                 prevR::ComplexF64, kind::Int, inref::Bool = false, xoff::Int = 0)
+    r = Q.r; lam = Q.lam; g02 = Q.g02; fixed = g02 != 0
+    F = W.F; K = W.K; Uu = W.U; Gw = W.GW; Vv = W.V; D2 = W.D2
+    hh = (hi - lo) / 2; mid = (lo + hi) / 2
+    um, gm, _, _ = umapk(kind, mid, ct, om); dm = udiff(kind, mid, ct, om)
+    upm = (kind == 2 ? -1 : 1) * um * gm / mid
+    isg = sigma * im; h8 = NG ÷ 2
+    @inbounds for g in 1:NG
+        j = j0 + g; zz = zs[j]
+        u, gw, _, _ = umapk(kind, zz, ct, om); d = udiff(kind, zz, ct, om)
+        s = isg * u
+        Pv = Cs[r+1, j]; for m in r:-1:1; Pv = muladd(Pv, s, Cs[m, j]); end
+        iP = inv(Pv)
+        Rq = sqrt(iP); real(Rq * conj(prevR)) < 0 && (Rq = -Rq); prevR = Rq
+        v = Es[j] * Rq
+        if fixed
+            Nv = Ns[r, j]; for m in r-1:-1:1; Nv = muladd(Nv, s, Ns[m, j]); end
+            v *= exp(g02 * s * Nv * iP)
+        end
+        sigma < 0 && (v = conj(v))
+        Vv[g] = v; Uu[g] = u; Gw[g] = gw; D2[g] = d
+        F[g] = v * gw
+    end
+    dph = fixed ? angle(Vv[h8+1] / Vv[h8]) / (zs[j0+h8+1] - zs[j0+h8]) : 0.0
+    th = -lam * upm + (isfinite(dph) ? dph : 0.0)
+    aa = th * hh
+    toS = kind == 1
+    acc = 0.0im; te = 0.0im
+    @inbounds if abs(aa) < AF || lo == 0.0 || inref
+        t = 0.0im
+        for g in 1:NG
+            f1 = toS ? cis(-lam * Uu[g]) * F[g] - Gw[g] / zs[j0+g] : cis(-lam * D2[g]) * F[g]
+            t = muladd(GW[g], f1, t)
+            inref && (te = muladd(Q.xw[xoff+g], f1, te))
+        end
+        acc = hh * t
+    else
+        filonK!(K, W.j, aa)
+        t = 0.0im
+        for g in 1:NG
+            res = toS ? Uu[g] - um : D2[g] - dm
+            t = muladd(GW[g] * K[g] * cis(-lam * res - th * (zs[j0+g] - mid)), F[g], t)
+        end
+        acc = hh * cis(-lam * (toS ? um : dm)) * t
+        if toS
+            ul, _, _, _ = umapk(kind, lo, ct, om); uh, _, _, _ = umapk(kind, hi, ct, om)
+            acc -= log(uh / ul)
+        end
+    end
+    acc, prevR, te
+end
+
+"""a grid panel of a turning stretch split into sub-panels (data interpolated, degree 15): about the peak zc (above the
+unit root), and where the map's curvature leaves a quadratic phase above RESMAX"""
+function pansplitR(Q::PQ2, W::PWork, p::Int, zc::Float64, dz::Float64, ct::Float64, om::Float64, sigma::Int, prevR::ComplexF64, kind::Int)
+    edges = Q.edges; lo, hi = edges[p], edges[p+1]; j0 = NG * (p - 1)
+    e = W.sube; empty!(e); push!(e, lo); push!(e, hi)
+    if zc > 0
+        d = dz / PKD[]
+        while d < hi - lo
+            zc - d > lo && zc - d < hi && push!(e, zc - d); zc + d > lo && zc + d < hi && push!(e, zc + d)
+            d *= 2
+        end
+        sort!(e)
+    end
+    k = 1
+    while k < length(e)
+        a1, b1 = e[k], e[k+1]; hk = (b1 - a1) / 2; zk = (a1 + b1) / 2
+        res = Q.lam * ucurv(kind, zk, ct, om) * hk * hk / 2
+        m = res > RESMAX[] ? ceil(Int, sqrt(res / RESMAX[])) : 1
+        m > 1 && (for i in m-1:-1:1; insert!(e, k + 1, a1 + (b1 - a1) * i / m); end)
+        k += m
+    end
+    acc = 0.0im
+    zb = W.zb; Eb = W.Eb; Cb = W.Cb; Nb = W.Nb
+    for k in 1:length(e)-1
+        a1, b1 = e[k], e[k+1]
+        for g in 1:NG
+            zz = (a1 + b1) / 2 + (b1 - a1) / 2 * GX[g]; zb[g] = zz
+            Eb[g] = interpz!(Q, zz, Cb, Nb, g)
+        end
+        t1, prevR = pansumR(Q, W, zb, Eb, Cb, Nb, 0, a1, b1, ct, om, sigma, prevR, kind)
+        acc += t1
+    end
+    acc, prevR, 0.0im
+end
+
+"one grid panel of a turning stretch (split where the map's curvature or the peak above the unit root asks for it)"
+function turnpanelR(Q::PQ2, W::PWork, p::Int, ct::Float64, om::Float64, sigma::Int, prevR::ComplexF64, kind::Int, zc::Float64, dzc::Float64)
+    lo, hi = Q.edges[p], Q.edges[p+1]; hh = (hi - lo) / 2
+    split = Q.lam * max(ucurv(kind, lo, ct, om), ucurv(kind, hi, ct, om)) * hh * hh / 2 > RESMAX[]
+    dist = zc < lo ? lo - zc : zc > hi ? zc - hi : 0.0
+    peak = zc > 0 && dzc < (hi - lo) / PKW[1] && dist < PKW[2] * (hi - lo)
+    (split || peak) && return pansplitR(Q, W, p, peak ? zc : -1.0, dzc, ct, om, sigma, prevR, kind)
+    pansumR(Q, W, Q.z, Q.E, Q.C, Q.N, NG * (p - 1), lo, hi, ct, om, sigma, prevR, kind)
+end
+
+"""the turn, theta in [ta, tb] (u = u_m (1 - cos th), u - u* = -u* cos^2(th/2), du/u = cot(th/2) dth): to S (toA false,
+with the -1 of the regularisation) or to A (demodulated); panels as `thetasum`"""
+function thetasumR(Q::PQ2, W::PWork, om::Float64, ct::Float64, sigma::Int, ta::Float64, tb::Float64, prevR::ComplexF64, toA::Bool,
+                   thp::Float64 = -1.0, dthp::Float64 = 0.0)
+    tb <= ta && return 0.0im, prevR
+    zm = ct / (2 * sqrt(om)); um = ct / (2 * om); us = ct / om; lam = Q.lam; r = Q.r; g02 = Q.g02; fixed = g02 != 0
+    edges = Q.edges; np = length(edges) - 1
+    Cb = W.Cb; Nb = W.Nb; F = W.F; K = W.K; Uu = W.U; Vv = W.V; D2 = W.D2
+    isg = sigma * im; h8 = NG ÷ 2
+    dsc = 0.05 * min(sqrt(ct / Q.mumax), sqrt(Q.Rt))
+    acc = 0.0im; t0 = ta
+    while t0 < tb - 1e-15
+        # the width: the residual lam um max|cos th| (h/2)^2/2 <= RESMAX and the step in z, zm max|cos th| h, <= half the
+        # grid's panel, with max |cos th| <= |cos t0| + h on the panel (a panel that starts at the turn, th = pi/2, would
+        # otherwise be 0.3 wide); h <= 0.3
+        cs = abs(cos(t0)); zz0 = zm * sin(t0)
+        pz = clamp(searchsortedlast(edges, zz0), 1, np); wz = max(edges[pz+1] - edges[pz], dsc)
+        b1 = 8 * RESMAX[] / (lam * um); b2 = TZSTEP[] * (Q.gsub >= 6 ? 0.125 : Q.gsub >= 4 ? 0.5 : 1.0) * wz / zm   # (a fixed
+        # start carries a noncentral phase of order (c g0)^2/2 in the data: from |c g0| = 25 (gsub 4) one grid panel a step,
+        # from 80 (gsub 6) a quarter; with two the turn left S off by 7e-6 at c g0 = 80, with a half by 6e-8)
+        h = min(THMAX[], sqrt(b1 / (2 * max(cs, 1e-300))), cbrt(b1 / 2), b2 / (2 * max(cs, 1e-300)), sqrt(b2 / 2))
+        if thp > 0                                   # (the peak above the unit root at thp, of width dthp: panels close in on it)
+            h = min(h, max(dthp / PKD[], t0 < thp ? (thp - t0) / 2 : t0 - thp))
+        end
+        h = max(h, 1e-12); t1 = min(tb, t0 + h)
+        hh = (t1 - t0) / 2; mid = (t0 + t1) / 2
+        umid = um * (1 - cos(mid)); dmid = -us * sin((pi - mid) / 2)^2
+        @inbounds for g in 1:NG
+            th = mid + hh * GX[g]; u = um * (1 - cos(th)); z = zm * sin(th)
+            E = interpz!(Q, z, Cb, Nb, 1)
+            s = isg * u
+            Pv = Cb[r+1, 1]; for m in r:-1:1; Pv = muladd(Pv, s, Cb[m, 1]); end
+            iP = inv(Pv); Rq = sqrt(iP); real(Rq * conj(prevR)) < 0 && (Rq = -Rq); prevR = Rq
+            v = E * Rq
+            if fixed
+                Nv = Nb[r, 1]; for m in r-1:-1:1; Nv = muladd(Nv, s, Nb[m, 1]); end
+                v *= exp(g02 * s * Nv * iP)
+            end
+            sigma < 0 && (v = conj(v))
+            Vv[g] = v; Uu[g] = u; D2[g] = -us * sin((pi - th) / 2)^2
+            F[g] = v * z * cot(th / 2)
+        end
+        dph = fixed ? angle(Vv[h8+1] / Vv[h8]) / (hh * (GX[h8+1] - GX[h8])) : 0.0
+        th_r = -lam * um * sin(mid) + (isfinite(dph) ? dph : 0.0)
+        aa = th_r * hh
+        @inbounds if t0 == 0.0 && !toA                # (the first panel: (phi - 1) cot(th/2) by the Gauss rule)
+            t = 0.0im
+            for g in 1:NG
+                t = muladd(GW[g], cis(-lam * Uu[g]) * F[g] - cot((mid + hh * GX[g]) / 2), t)
+            end
+            acc += hh * t
+        else
+            filonK!(K, W.j, aa)
+            t = 0.0im
+            for g in 1:NG
+                res = toA ? D2[g] - dmid : Uu[g] - umid
+                t = muladd(GW[g] * K[g] * cis(-lam * res - th_r * hh * GX[g]), F[g], t)
+            end
+            acc += toA ? hh * cis(-lam * dmid) * t : hh * cis(-lam * umid) * t - 2 * log(sin(t1 / 2) / sin(t0 / 2))
+        end
+        t0 = t1
+    end
+    acc, prevR
+end
+
+"""the two halves of the turn on mirrored panels: theta = pi/2 - delta to S (from thc), pi/2 + delta to A (to pi - thc), delta in
+[0, pi/2 - thc].  The nodes pi/2 -+ delta share z = z_m cos(delta), so the data are interpolated once for both halves.  The
+panels are made outward from delta = 0 by the rule of `thetasumR` (whose bound |cos th| <= |cos t0| + h holds on both sides).
+Returns (S half, A half, the branch of P^{-1/2} at pi/2 from the S side, the branch at pi - thc)"""
+function thetasum2(Q::PQ2, W::PWork, om::Float64, ct::Float64, sigma::Int, thc::Float64, prevR::ComplexF64, thp::Float64, dthp::Float64)
+    dc = pi / 2 - thc
+    dc <= 0 && return 0.0im, 0.0im, prevR, prevR
+    zm = ct / (2 * sqrt(om)); um = ct / (2 * om); us = ct / om; lam = Q.lam; r = Q.r; g02 = Q.g02; fixed = g02 != 0
+    edges = Q.edges; np = length(edges) - 1
+    F = W.F; K = W.K; Uu = W.U; Vv = W.V; D2 = W.D2
+    isg = sigma * im; h8 = NG ÷ 2
+    dsc = 0.05 * min(sqrt(ct / Q.mumax), sqrt(Q.Rt))
+    fz = Q.gsub >= 6 ? 0.125 : Q.gsub >= 4 ? 0.5 : 1.0
+    dp = thp > 0 ? abs(thp - pi / 2) : -1.0
+    ed = W.ted; empty!(ed); push!(ed, 0.0); d0 = 0.0
+    while d0 < dc - 1e-15
+        cs = sin(d0); zz0 = zm * cos(d0)
+        pz = clamp(searchsortedlast(edges, zz0), 1, np); wz = max(edges[pz+1] - edges[pz], dsc)
+        b1 = 8 * RESMAX[] / (lam * um); b2 = TZSTEP[] * fz * wz / zm
+        h = min(THMAX[], sqrt(b1 / (2 * max(cs, 1e-300))), cbrt(b1 / 2), b2 / (2 * max(cs, 1e-300)), sqrt(b2 / 2))
+        dp > 0 && (h = min(h, max(dthp / PKD[], d0 < dp ? (dp - d0) / 2 : d0 - dp)))
+        h = max(h, 1e-12); d1 = min(dc, d0 + h); push!(ed, d1); d0 = d1
+    end
+    npn = length(ed) - 1
+    if size(W.tC, 2) < NG * npn                     # (the buffers grow, by doubling)
+        n = max(2 * size(W.tC, 2), NG * npn)
+        W.tE = zeros(ComplexF64, n); W.tC = zeros(ComplexF64, r + 1, n); W.tN = zeros(ComplexF64, max(r, 1), n)
+    end
+    tE = W.tE; tC = W.tC; tN = W.tN
+    for k in 1:npn                                   # the data at the nodes, interpolated once
+        hh = (ed[k+1] - ed[k]) / 2; md = (ed[k] + ed[k+1]) / 2
+        for g in 1:NG
+            z = zm * cos(md + hh * GX[g]); i = NG * (k - 1) + g
+            tE[i] = interpz!(Q, z, tC, tN, i) * z
+        end
+    end
+    accS = 0.0im; accA = 0.0im; Rh = prevR
+    for half in 1:2                                  # S: panels from thc up to pi/2; A: from pi/2 out to pi - thc
+        toA = half == 2
+        for kk in 1:npn
+            k = toA ? kk : npn + 1 - kk
+            hh = (ed[k+1] - ed[k]) / 2; md = (ed[k] + ed[k+1]) / 2
+            mid = toA ? pi / 2 + md : pi / 2 - md; t0 = mid - hh; t1 = mid + hh
+            umid = um * (1 - cos(mid)); dmid = -us * sin((pi - mid) / 2)^2
+            @inbounds for g in 1:NG
+                th = mid + hh * GX[g]; i = NG * (k - 1) + (toA ? g : NG + 1 - g)   # (the node of delta = |th - pi/2|)
+                u = um * (1 - cos(th)); z = zm * sin(th)
+                s = isg * u
+                Pv = tC[r+1, i]; for m in r:-1:1; Pv = muladd(Pv, s, tC[m, i]); end
+                iP = inv(Pv); Rq = sqrt(iP); real(Rq * conj(prevR)) < 0 && (Rq = -Rq); prevR = Rq
+                v = tE[i] * Rq
+                if fixed
+                    Nv = tN[r, i]; for m in r-1:-1:1; Nv = muladd(Nv, s, tN[m, i]); end
+                    v *= exp(g02 * s * Nv * iP)
+                end
+                sigma < 0 && (v = conj(v))
+                Vv[g] = v; Uu[g] = u; D2[g] = -us * sin((pi - th) / 2)^2
+                F[g] = v * cot(th / 2)                     # (tE holds E z)
+            end
+            dph = fixed ? angle(Vv[h8+1] / Vv[h8]) / (hh * (GX[h8+1] - GX[h8])) : 0.0
+            th_r = -lam * um * sin(mid) + (isfinite(dph) ? dph : 0.0)
+            aa = th_r * hh
+            @inbounds if !toA && t0 <= 1e-15             # (the first panel at th = 0: (phi - 1) cot(th/2) by the Gauss rule)
+                t = 0.0im
+                for g in 1:NG
+                    t = muladd(GW[g], cis(-lam * Uu[g]) * F[g] - cot((mid + hh * GX[g]) / 2), t)
+                end
+                accS += hh * t
+            else
+                filonK!(K, W.j, aa)
+                t = 0.0im
+                for g in 1:NG
+                    res = toA ? D2[g] - dmid : Uu[g] - umid
+                    t = muladd(GW[g] * K[g] * cis(-lam * res - th_r * hh * GX[g]), F[g], t)
+                end
+                if toA
+                    accA += hh * cis(-lam * dmid) * t
+                else
+                    accS += hh * cis(-lam * umid) * t - 2 * log(sin(t1 / 2) / sin(max(t0, 1e-300) / 2))
+                end
+            end
+        end
+        toA || (Rh = prevR)
+    end
+    accS, accA, Rh, prevR
+end
+const TURN2 = Ref(true)                              # the turn's halves on mirrored panels (false: one half at a time, `thetasumR`)
+
+"""the integrand of the ray at depth s without the factor exp(-i lam u_m) exp(-lam s): psi(u_m - i s, z(s))/(u_m - i s),
+the branch of P^{-1/2} continued from prevR, whether z(s) lies beyond the grid (psi = 0 there), the ratio
+|P(sc)| / max(1, |sc|^r |P_r|) (small where a zero of P is near relative to |sc|) and |P/P'| (about the distance of the
+nearest zero from sc)"""
+function rayval(Q::PQ2, W::PWork, s::Float64, um::Float64, zm2::Float64, om::Float64, sigma::Int, prevR::ComplexF64)
+    r = Q.r; g02 = Q.g02; Cb = W.Cb; Nb = W.Nb
+    z = sqrt(zm2 + om * s * s)
+    E = interpz!(Q, z, Cb, Nb, 1)
+    E == 0 && return 0.0im, prevR, true, Inf, Inf
+    sc = sigma > 0 ? complex(s, um) : complex(s, -um)       # i u, or its conjugate where the data are conjugated (sigma < 0)
+    Pv = Cb[r+1, 1]; for m in r:-1:1; Pv = muladd(Pv, sc, Cb[m, 1]); end
+    Pd = r * Cb[r+1, 1]; for m in r-1:-1:1; Pd = muladd(Pd, sc, m * Cb[m+1, 1]); end      # (P')
+    iP = inv(Pv); Rq = sqrt(iP); real(Rq * conj(prevR)) < 0 && (Rq = -Rq)
+    v = E * z * Rq
+    if g02 != 0
+        Nv = Nb[r, 1]; for m in r-1:-1:1; Nv = muladd(Nv, sc, Nb[m, 1]); end
+        v *= exp(g02 * sc * Nv * iP)
+    end
+    rel = abs(Pv) / max(1.0, abs(sc)^r * abs(Cb[r+1, 1]))
+    dz = abs(Pv) / max(abs(Pd), 1e-300)
+    sigma < 0 && (v = conj(v))
+    v / complex(um, -s), Rq, false, rel, dz
+end
+const GLAG32 = let n = 32
+    F = eigen(SymTridiagonal([2k - 1.0 for k in 1:n], [Float64(k) for k in 1:n-1])); (F.values, F.vectors[1, :] .^ 2)
+end
+"""the ray: Et with E = e^{-i lam u_m} Et, Et = -i int_0^inf e^{-lam s} psi(u_m - i s) ds/(u_m - i s); sigma the sign of w on
+the ray (-sg), prevR the branch of P^{-1/2} at the turn.  Gauss-Laguerre (32 points) where lam u_m >= LAGMIN and no zero of P
+comes near (the ratio of `rayval` above RAYTAU); else panels of 16 Gauss-Legendre points from width min(u_m/4, 2/lam),
+doubling but at most 3 |P/P'| (three times the distance of the nearest zero of P), to where the integrand is below 1e-17
+of its largest"""
+function rayE(Q::PQ2, W::PWork, om::Float64, ct::Float64, sigma::Int, prevR::ComplexF64)
+    lam = Q.lam; um = ct / (2 * om); zm2 = ct * ct / (4 * om)
+    acc = 0.0im; R0 = prevR
+    if lam * um >= LAGMIN
+        x, w = GLAG32; near = false
+        @inbounds for k in eachindex(x)
+            s = x[k] / lam
+            v, prevR, out, rel, _ = rayval(Q, W, s, um, zm2, om, sigma, prevR)
+            out && break
+            rel < RAYTAU && (near = true; break)
+            acc += w[k] * v
+        end
+        near || return -im * acc / lam
+        acc = 0.0im; prevR = R0
+    end
+    a = 0.0; h = min(um / 4, 2 / lam); gmax = 0.0; smax = 40 / lam
+    while a < smax
+        pan = 0.0im; pm = 0.0; out = false; dmin = Inf
+        @inbounds for g in 1:NG
+            s = a + h / 2 * (1 + GX[g])
+            v, prevR, out, _, dz = rayval(Q, W, s, um, zm2, om, sigma, prevR)
+            out && break
+            t = exp(-lam * s) * v
+            pan = muladd(GW[g], t, pan); pm = max(pm, abs(t)); dmin = min(dmin, dz)
+        end
+        acc += h / 2 * pan; gmax = max(gmax, pm)
+        (out || pm < 1e-17 * gmax) && break
+        a += h; h = min(2h, max(3dmin, 0.05))
+    end
+    -im * acc
+end
+
+"""
+    psid_ray(Q, L, sg, W, split) -> (S, A): Psi = S + e^{-i lam u*} A on the side where the parabola turns (ct = sg c0 > 0),
+by the split at the turn closed by the ray (split true: below the break of the table; the leaf that ends at the break
+asks for it there), else (Psi, 0)
+"""
+function psid_ray(Q::PQ2, L::Float64, sg::Int, W::PWork, split::Bool)
+    om = exp(L); ct = sg * Q.c0; edges = Q.edges; np = length(edges) - 1; lam = Q.lam
+    zm = ct / (2 * sqrt(om)); us = ct / om; um = us / 2
+    pc = 0
+    while pc < np && edges[pc+2] <= 0.7 * zm; pc += 1; end
+    # the first panel [0, e] on each stretch, as in `psid_split` but with the radius of the turning stretches: near z = 0,
+    # u = z^2/ct on (i) and |u - u*| = z^2/ct on (ii), (iii), so that a zero of P (|u| about 1/mumax) lies at |z| about
+    # sqrt(ct/mumax) (`psid_split` took sqrt(om)/mumax, the radius of the parabola with c0 = 0, too small at small om)
+    pf = 0
+    Rft = min(0.9 * sqrt(Q.Rt), TFPR[] ? sqrt(ct / Q.mumax) : sqrt(om) / Q.mumax)
+    if TFP[]
+        for p in 2:np
+            e = edges[p+1]
+            (e < 1 && e <= FPF[] * Rft && e <= TFPZ[] * zm && lam * e * e / ct <= TFPH[]) || break
+            Q.fslot[p] > 0 && (pf = p)
+        end
+    end
+    j0f = pf > 0 ? NG * (Q.fslot[pf] - 1) : 0; ef = pf > 0 ? edges[pf+1] : 0.0
+    zc = pc > 0 ? edges[pc+1] : 0.0
+    # without a first panel (no interpolated stretch: a fixed start with |c g0| >= 25) the panels below z_s = ZSF R are not
+    # summed but their integral extrapolated from the octave above, as in `psid` (each stretch is smooth in z there); not
+    # above the unit root (the peak may lie there)
+    ext = false; pst = 1; gs = Q.gsub
+    if TEXT[] && pf == 0 && Q.cpk == 0
+        zs = ZSF[] * Rft
+        while pst + 2gs <= pc && edges[pst+2gs] <= zs && edges[pst+2gs] < 1 && edges[pst+2gs] <= 0.02 * zm &&
+              lam * edges[pst+2gs]^2 / ct <= TFPH[]
+            pst += gs                                # (and far inside |z| = z_m, the branch point of u(z) on all three stretches:
+        end                                          # the fit of degree 7 from [e/2, e] is off by 2e-8 at e = z_m/8)
+        ext = pst >= 2
+    end
+    eref = edges[pst+gs]
+    # above the unit root with c0 > c > 0 (sg = 1) the peak at u_c = (c0 - c)/om, of width 2 t*/|c - c0| in u, lies below
+    # u*: on (i) (u_c < u_m), the turn or (ii); there z_c^2 = ct u_c - om u_c^2 and |dz/du| = |ct - 2 om u_c|/(2 z_c), in the
+    # turn cos th_c = 1 - u_c/u_m and dth = du/(u_m sin th_c)
+    z1 = -1.0; dz1 = 0.0; z2 = -1.0; dz2 = 0.0; thp = -1.0; dthp = 0.0
+    if Q.cpk > 0
+        upk = (Q.c0 - Q.cpk) / (sg * om)
+        if 0 < upk < us                              # (to the grid's stretch and to the turn both: its tails reach across z_c)
+            dup = 2 * Q.Rt / abs(Q.cpk - Q.c0); zpk = sqrt(max(ct * upk - om * upk * upk, 0.0))
+            dzp = dup * abs(ct - 2 * om * upk) / (2 * max(zpk, 1e-300))
+            upk < um ? (z1 = zpk; dz1 = dzp) : (z2 = zpk; dz2 = dzp)
+            thp = acos(clamp(1 - upk / um, -1.0, 1.0)); dthp = dup / (um * max(sin(thp), 1e-300))
+        end
+    end
+    S = complex(log(um)); A = 0.0im
+    prevR = one(ComplexF64); p1 = ext ? pst : 1
+    if 0 < pf <= pc && !(z1 > 0 && z1 < 2ef)
+        t1, prevR = pansumR(Q, W, Q.fz, Q.fE, Q.fC, Q.fN, j0f, 0.0, ef, ct, om, -sg, prevR, 1); S += t1; p1 = pf + 1
+    end
+    te = 0.0im
+    for p in p1:pc                                   # (i), to S
+        if ext && p < pst + gs
+            t1, prevR, e1 = pansumR(Q, W, Q.z, Q.E, Q.C, Q.N, NG * (p - 1), edges[p], edges[p+1], ct, om, -sg, prevR, 1, true, (p - pst) * NG); te += e1
+        else
+            t1, prevR = turnpanelR(Q, W, p, ct, om, -sg, prevR, 1, z1, dz1)
+        end
+        S += t1
+    end
+    ext && (S += eref / 4 * te)
+    thc = asin(min(1.0, zc / zm))
+    Et = 0.0im
+    if zm <= edges[end] && TURN2[]                   # the turn: to pi/2 to S, the ray, beyond pi/2 to A (the halves together)
+        t1, t2, Rh, prevR = thetasum2(Q, W, om, ct, -sg, thc, prevR, thp, dthp); S += t1; A += t2
+        split && (Et = rayE(Q, W, om, ct, -sg, Rh))
+    elseif zm <= edges[end]
+        t1, prevR = thetasumR(Q, W, om, ct, -sg, thc, pi / 2, prevR, false, thp, dthp); S += t1
+        split && (Et = rayE(Q, W, om, ct, -sg, prevR))
+        t1, prevR = thetasumR(Q, W, om, ct, -sg, pi / 2, pi - thc, prevR, true, thp, dthp); A += t1
+    else                                             # (beyond the grid phi = 0: the ray is zero)
+        thz = asin(edges[end] / zm)
+        t1, prevR = thetasumR(Q, W, om, ct, -sg, thc, thz, prevR, false, thp, dthp); S += t1
+        S -= 2 * log(sin(pi / 4) / sin(thz / 2))
+        t1, prevR = thetasumR(Q, W, om, ct, -sg, pi - thz, pi - thc, prevR, true, thp, dthp); A += t1
+    end
+    r0(sig) = prod(1 / sqrt(1 - im * sig * us * m) for m in Q.mu0; init = one(ComplexF64))
+    prevR = r0(-sg); p1 = ext ? pst : 1
+    if 0 < pf <= pc && !(z2 > 0 && z2 < 2ef)
+        t1, prevR = pansumR(Q, W, Q.fz, Q.fE, Q.fC, Q.fN, j0f, 0.0, ef, ct, om, -sg, prevR, 2); A += t1; p1 = pf + 1
+    end
+    te = 0.0im
+    for p in p1:pc                                   # (ii), to A
+        if ext && p < pst + gs
+            t1, prevR, e1 = pansumR(Q, W, Q.z, Q.E, Q.C, Q.N, NG * (p - 1), edges[p], edges[p+1], ct, om, -sg, prevR, 2, true, (p - pst) * NG); te += e1
+        else
+            t1, prevR = turnpanelR(Q, W, p, ct, om, -sg, prevR, 2, z2, dz2)
+        end
+        A += t1
+    end
+    ext && (A += eref / 4 * te)
+    zcp = -1.0; dzc = 0.0                            # (iii), to A, with the peak above the unit root
+    if Q.cpk > 0
+        uc = (Q.c0 - Q.cpk) / (sg * om)
+        if uc > us
+            zcp = sqrt(om * uc * uc - ct * uc); R = 2 * om * uc - ct
+            dzc = 2 * Q.Rt / abs(Q.cpk - Q.c0) * R / (2 * zcp)
+        end
+    end
+    prevR = r0(sg); p1 = ext ? pst : 1
+    if pf > 0 && !(zcp > 0 && zcp < 2ef)
+        t1, prevR = pansumR(Q, W, Q.fz, Q.fE, Q.fC, Q.fN, j0f, 0.0, ef, ct, om, sg, prevR, 3); A += t1; p1 = pf + 1
+    end
+    te = 0.0im
+    for p in p1:np                                   # (iii), to A
+        if ext && p < pst + gs
+            t1, prevR, e1 = pansumR(Q, W, Q.z, Q.E, Q.C, Q.N, NG * (p - 1), edges[p], edges[p+1], ct, om, sg, prevR, 3, true, (p - pst) * NG); te += e1
+        else
+            t1, prevR = turnpanelR(Q, W, p, ct, om, sg, prevR, 3, zcp, dzc)
+        end
+        A += t1
+    end
+    ext && (A += eref / 4 * te)
+    split || return S + cis(-lam * us) * A, 0.0im   # (at and above the break: Psi, 0)
+    S + cis(-lam * um) * Et, A - cis(lam * um) * Et
+end
+
+"is a zero of P near the ray at L (|P(sc)| < BRK_TAU max(1, |sc|^r |P_r|) where the integrand is above 1e-17)?"
+function raynear(Q::PQ2, L::Float64, sg::Int, W::PWork)
+    om = exp(L); ct = sg * Q.c0; r = Q.r; um = ct / (2 * om); zm2 = ct * ct / (4 * om); lam = Q.lam
+    sqrt(zm2) > Q.edges[end] && return false
+    Cb = W.Cb
+    for k in 0:60
+        s = 40 / lam * k / 60
+        z = sqrt(zm2 + om * s * s); E = interpz!(Q, z, Cb, W.Nb, 1)
+        (E == 0 || abs(E * z) * exp(-lam * s) < 1e-17) && return false
+        sc = sg < 0 ? complex(s, um) : complex(s, -um)
+        Pv = Cb[r+1, 1]; for m in r:-1:1; Pv = muladd(Pv, sc, Cb[m, 1]); end
+        abs(Pv) < BRK_TAU * max(1.0, abs(sc)^r * abs(Cb[r+1, 1])) && return true
+    end
+    false
+end
+"""the break L_b of the turning side's table: the ray split below, none above.  At most log(lam ct/THB), and BRK_DELTA below
+the first L, in steps of 0.1 upward from lam u* = 400, at which a zero of P comes near the ray; on the grid of the map"""
+function turnbreak(Q::PQ2, sg::Int)
+    ct = sg * Q.c0; lc = Q.lam * ct; W = PWork(Q.r)
+    Lhi = log(lc / THB); L = log(lc / 400); Lb = Lhi
+    while L < Lhi
+        if raynear(Q, L, sg, W); Lb = L - BRK_DELTA; break; end
+        L += 0.1
+    end
+    LG0 + floor((Lb - LG0) / WF) * WF
+end
+
 """
     psid(Q, L, sg, W) -> (Psi, dPsi/dL) at om = sg e^L (the monotone parabola, sg c0 <= 0)
 
@@ -1033,7 +1525,7 @@ Above the unit root the panels about the peak at u_c = (c0 - c)/om are split (se
 """
 function psid(Q::PQ2, L::Float64, sg::Int, W::PWork)
     om = exp(L); a = -sg * Q.c0
-    a < 0 && return psid_split(Q, L, sg, W)
+    a < 0 && return TURNOLD[] ? psid_split(Q, L, sg, W) : psid_ray(Q, L, sg, W, L < tabof(Q, sg).lb)
     edges = Q.edges
     np = length(edges) - 1
     Rf = radius(Q, om, a)
@@ -1135,16 +1627,21 @@ mutable struct LTab
     asy::Vector{ComplexF64}                          # Psi + L/2 = sum_j asy[j+1] x^j, x = exp(-(L - ltop)/2) (empty: not fitted)
     turn::Bool                                       # the side on which the parabola turns: V, Dv hold S, S'; VA, DA, VB A, A', B
     VA::Vector{ComplexF64}; DA::Vector{ComplexF64}; VB::Vector{ComplexF64}   # (Psi = S + e^{-i lam u*} A, B = lam u* A)
+    lb::Float64                                      # the break (`turnbreak`): A = 0 at and above, S and A jump there (Inf: none)
+    yr::Dict{Tuple{Int,Int},Any}                     # the rules in y of the turning side (`srule2`), by bucket of kappa and length
 end
-LTab(sg, turn = false) = LTab(sg, fill(false, NB), zeros(Int32, round(Int, (LTOP - LG0) / WB) * 2^DMAX), Float64[], Float64[], Int[], Int[], ComplexF64[], ComplexF64[], 0, 0.0,
-                turn ? LTOP : LTOP0[], ComplexF64[], turn, ComplexF64[], ComplexF64[], ComplexF64[])
+LTab(sg, turn = false, lb = Inf) = LTab(sg, fill(false, NB), zeros(Int32, round(Int, (LTOP - LG0) / WB) * 2^DMAX), Float64[], Float64[], Int[], Int[], ComplexF64[], ComplexF64[], 0, 0.0,
+                turn && TURNOLD[] ? LTOP : LTOP0[], ComplexF64[], turn, ComplexF64[], ComplexF64[], ComplexF64[], lb, Dict{Tuple{Int,Int},Any}())
 const LTOP0 = Ref(12.0)                                  # the first top of the table, above which Psi is fitted (see `fitasy!`)
 const NASY = 10                                      # terms of the asymptotic fit
 const WF = WB / 2^DMAX
 
 function tabof(Q::PQ2, sg::Int)
     i = sg > 0 ? 1 : 2
-    Q.tabs[i] === nothing && (Q.tabs[i] = LTab(sg, sg * Q.c0 > 0))
+    if Q.tabs[i] === nothing
+        turn = sg * Q.c0 > 0
+        Q.tabs[i] = LTab(sg, turn, turn && !TURNOLD[] ? turnbreak(Q, sg) : Inf)
+    end
     Q.tabs[i]::LTab
 end
 
@@ -1176,10 +1673,20 @@ function buildbases!(Q::PQ2, T::LTab, bs::Vector{Int})
     isempty(bs) && return nothing
     nt = Threads.nthreads(); Ws = [PWork(Q.r) for _ in 1:nt]
     # (the turning side: v = S, d = A, and the tail of B = lam ct e^{-L} A as well)
+    # (the new turning route: B, which only the density uses, to TTOLD like dPsi/dL; it is lam u* A, and where A is the
+    # small remainder of cancelling oscillatory parts, 1e-13 at lam u* = 3000, its rounding is lifted above TTOL)
     ok(cv, cd, cb) = maximum(abs, cv[end-2:end]) <= TTOL[] && maximum(abs, cd[end-2:end]) <= (T.turn ? TTOL[] : TTOLD[]) &&
-                     (!T.turn || maximum(abs, cb[end-2:end]) <= TTOL[])
+                     (!T.turn || maximum(abs, cb[end-2:end]) <= (TURNOLD[] ? TTOL[] : TTOLD[]))
     x33 = CC33[1]; ct = T.sg * Q.c0; sg = T.sg
-    pend = [(j, BASES[b], BASES[b+1] - BASES[b], 0) for (j, b) in enumerate(bs)]
+    pend = Tuple{Int,Float64,Float64,Int}[]
+    for (j, b) in enumerate(bs)
+        lo, hi = BASES[b], BASES[b+1]
+        if lo < T.lb < hi                            # (the break: S and A jump there, so no leaf straddles it)
+            push!(pend, (j, lo, T.lb - lo, 1)); push!(pend, (j, T.lb, hi - T.lb, 1))
+        else
+            push!(pend, (j, lo, hi - lo, 0))
+        end
+    end
     acc = [Tuple{Float64,Float64,Int,Vector{ComplexF64},Vector{ComplexF64},Vector{ComplexF64}}[] for _ in bs]
     nev = 0
     while !isempty(pend)
@@ -1192,11 +1699,11 @@ function buildbases!(Q::PQ2, T::LTab, bs::Vector{Int})
             isempty(todo) && break
             tasks = [(i, k) for i in todo for k in ks]; N = length(tasks)
             if nt == 1 || N < 2nt
-                for (i, k) in tasks; vs[i][k], ds[i][k] = psid(Q, pend[i][2] + pend[i][3] * (x33[k] + 1) / 2, sg, Ws[1]); end
+                for (i, k) in tasks; vs[i][k], ds[i][k] = leafval(Q, T, pend[i][2], pend[i][3], x33[k], Ws[1]); end
             else
                 Threads.@threads for ch in 1:nt
                     for q in ch:nt:N
-                        i, k = tasks[q]; vs[i][k], ds[i][k] = psid(Q, pend[i][2] + pend[i][3] * (x33[k] + 1) / 2, sg, Ws[ch])
+                        i, k = tasks[q]; vs[i][k], ds[i][k] = leafval(Q, T, pend[i][2], pend[i][3], x33[k], Ws[ch])
                     end
                 end
             end
@@ -1211,8 +1718,10 @@ function buildbases!(Q::PQ2, T::LTab, bs::Vector{Int})
         next = similar(pend, 0)
         for i in 1:n
             j, lo, w, dep = pend[i]
-            if !ok(cvs[i], cds[i], cbs[i]) && dep < DMAX
-                push!(next, (j, lo, w / 2, dep + 1)); push!(next, (j, lo + w / 2, w / 2, dep + 1))
+            nw = round(Int, w / WF)                   # (the leaves' edges on the grid of the map: halves where w is a power of 2 in WF)
+            if !ok(cvs[i], cds[i], cbs[i]) && dep < DMAX && nw >= 2
+                h = (nw ÷ 2) * WF
+                push!(next, (j, lo, h, dep + 1)); push!(next, (j, lo + h, w - h, dep + 1))
             else
                 push!(acc[j], (lo, w, ns[i], cvs[i], cds[i], cbs[i]))
             end
@@ -1239,6 +1748,14 @@ function buildbases!(Q::PQ2, T::LTab, bs::Vector{Int})
         T.built[b] = true
     end
     nothing
+end
+
+"""Psi and dPsi/dL (S and A on the turning side) at the point x of [-1, 1] of the leaf [lo, lo + w]; on the turning side the
+ray split where the leaf lies below the break (also at its upper end, the break itself)"""
+function leafval(Q::PQ2, T::LTab, lo::Float64, w::Float64, x::Float64, W::PWork)
+    L = lo + w * (x + 1) / 2
+    (T.turn && !TURNOLD[]) || return psid(Q, L, T.sg, W)
+    psid_ray(Q, L, T.sg, W, lo + w <= T.lb * (1 + 1e-14) + 1e-12)
 end
 
 "the Chebyshev coefficients of the derivative (on [-1, 1])"
@@ -1326,7 +1843,8 @@ end
 topleaf(T::LTab) = Int(T.map[end])
 "the turning side's chirp amplitude A (der: A' + i B, the amplitude of the chirp in dPsi/dL) at L; 0 below the table"
 @inline function lookupA(T::LTab, L::Float64, der::Bool)
-    L < LG0 && return 0.0im
+    (L < LG0 || L >= T.lb) && return 0.0im
+    @inbounds isfinite(T.lb) && L < LTOP && T.map[floor(Int, (L - LG0) / WF) + 1] == 0 && return 0.0im   # (an unbuilt cell: see `yplan`)
     if L >= LTOP
         nl = topleaf(T); e = T.off[nl] + T.mt[nl]
         return der ? 0.0im : T.VA[e]
@@ -1422,8 +1940,9 @@ function srule(m::Float64)
 end
 
 """2 int_0^inf exp(i s y^2) G(L) dy, L = lq - 2 log y, with G = Psi (S on the turning side) or dPsi/dL (isA false) or the
-chirp amplitude A or A' + i B (isA true); the first panel [0, eps] from G's behaviour at large L"""
-function yraw(T::LTab, lq::Float64, s::Int, der::Bool, isA::Bool, Y::YN)
+chirp amplitude A or A' + i B (isA true); the first panel [0, eps] from G's behaviour at large L.  G may jump at y = yb (the
+image of the turning table's break): the panel that contains yb is then taken in two"""
+function yraw(T::LTab, lq::Float64, s::Int, der::Bool, isA::Bool, Y::YN, yb::Float64 = Inf)
     Le = lq - 2 * log(Y.eps)
     acc = if isA
         Le >= LA1 ? Y.eps * lookupA(T, Le, der) : apanel(T, lq, Le, der)
@@ -1434,8 +1953,14 @@ function yraw(T::LTab, lq::Float64, s::Int, der::Bool, isA::Bool, Y::YN)
     np = length(Y.yend); neul = Y.neul; first = np - neul
     ebuf = Vector{ComplexF64}(undef, neul + 1); k0 = 1
     ylog = Y.ylog; yc = Y.yc; ys = Y.ys; yw = Y.yw
+    pb = Y.eps < yb < Y.edges[end] ? searchsortedlast(Y.edges, yb) : 0        # (the panel [edges[pb], edges[pb+1]] holds yb)
+    pb > 0 && Y.edges[pb] == yb && (pb = 0)
     @inbounds for p in 1:np
-        if isA
+        if isA && p < pb                             # (A = 0 below the break's image: nothing to add)
+        elseif p == pb
+            n = Y.yend[p] - k0 + 1
+            acc += ypanel(T, lq, s, der, isA, Y.edges[p], yb, n) + ypanel(T, lq, s, der, isA, yb, Y.edges[p+1], n)
+        elseif isA
             for m in k0:Y.yend[p]; acc += yw[m] * complex(yc[m], s * ys[m]) * lookupA(T, lq - ylog[m], der); end
         else
             for m in k0:Y.yend[p]; acc += yw[m] * complex(yc[m], s * ys[m]) * lookup(T, lq - ylog[m], der); end
@@ -1447,6 +1972,18 @@ function yraw(T::LTab, lq::Float64, s::Int, der::Bool, isA::Bool, Y::YN)
     2 * ebuf[1]
 end
 
+"the Gauss rule of n points on [a, b] for int exp(i s y^2) G dy, G = Psi or A as in `yraw` (a panel taken in two)"
+function ypanel(T::LTab, lq::Float64, s::Real, der::Bool, isA::Bool, a::Float64, b::Float64, n::Int)
+    gx, gw = gaussn(n); hh = (b - a) / 2; mid = (a + b) / 2; acc = 0.0im
+    @inbounds for g in 1:n
+        y = mid + hh * gx[g]; L = lq - 2 * log(y)
+        acc += hh * gw[g] * cis(s * y * y) * (isA ? lookupA(T, L, der) : lookup(T, L, der))
+    end
+    acc
+end
+const GAUSSN = Dict(n => gauss(n) for n in (8, 10, 12, 16, 20, 24, 32, 40))
+gaussn(n::Int) = haskey(GAUSSN, n) ? GAUSSN[n] : gauss(n)
+
 """int_0^eps A dy (L = lq - 2 log y) when L_eps = Le is below LA1, where A is not yet at its limit (|mu| small, so that
 q_eff = |q| sqrt|mu| is tiny: near x*): exp(i y^2) = 1 there; A taken as constant above LA1, by Gauss in L below"""
 const LA1 = 24.0
@@ -1454,7 +1991,8 @@ const GA8 = gauss(8)
 function apanel(T::LTab, lq::Float64, Le::Float64, der::Bool)
     y1 = exp((lq - LA1) / 2)
     acc = y1 * lookupA(T, LA1, der)
-    gx, gw = GA8; np = ceil(Int, LA1 - Le); h = (LA1 - Le) / np; s = zero(ComplexF64)
+    Lu = min(LA1, T.lb); Lu <= Le && return acc      # (A = 0 at and above the break)
+    gx, gw = GA8; np = ceil(Int, Lu - Le); h = (Lu - Le) / np; s = zero(ComplexF64)
     @inbounds for p in 1:np, g in eachindex(gx)
         L = Le + h * (p - 0.5 + gx[g] / 2)
         s += gw[g] * exp(-L / 2) * lookupA(T, L, der)
@@ -1470,16 +2008,27 @@ function yrawA_near(T::LTab, lq::Float64, mu::Float64, der::Bool, Y::YN)
     Le = lq - 2 * log(Y.eps)
     acc = Le >= LA1 ? Y.eps * lookupA(T, Le, der) : apanel(T, lq, Le, der)
     ylog = Y.ylog; yw = Y.yw; yc = Y.yc; ys = Y.ys
-    @inbounds for m in eachindex(ylog)
-        acc += yw[m] * cis(mu * exp(ylog[m])) * lookupA(T, lq - ylog[m], der)
+    np = length(Y.yend); neul = Y.neul; first = np - neul
+    # (A = 0 above the break T.lb, and jumps there: the panels that hold its images in y and in y' are taken in two)
+    yb = exp((lq - T.lb) / 2); pb = Y.eps < yb < Y.edges[end] ? searchsortedlast(Y.edges, yb) : 0
+    pb > 0 && Y.edges[pb] == yb && (pb = 0)
+    k0 = 1
+    @inbounds for p in 1:np
+        if p < pb                                    # (A = 0 below the break's image)
+        elseif p == pb
+            n = Y.yend[p] - k0 + 1
+            acc += ypanel(T, lq, mu, der, true, Y.edges[p], yb, n) + ypanel(T, lq, mu, der, true, yb, Y.edges[p+1], n)
+        else
+            for m in k0:Y.yend[p]; acc += yw[m] * cis(mu * exp(ylog[m])) * lookupA(T, lq - ylog[m], der); end
+        end
+        k0 = Y.yend[p] + 1
     end
     Y1 = Y.edges[end]; L1 = lq - 2 * log(Y1)
     amu = max(abs(mu), 1e-300); smu = mu >= 0 ? 1 : -1; lqe = lq + log(amu)
-    np = length(Y.yend); neul = Y.neul; first = np - neul
     j = min(searchsortedfirst(Y.edges, sqrt(amu) * Y1), first)        # edges[j] >= sqrt|mu| Y1
-    Llo = max(lqe - 2 * log(Y.edges[j]), LG0)
-    if Llo < L1                                                         # y in [Y1, edges[j] / sqrt|mu|]: dy = -(y/2) dL
-        gx, gw = GA8; npl = ceil(Int, L1 - Llo); h = (L1 - Llo) / npl; s = zero(ComplexF64)
+    Llo = max(lqe - 2 * log(Y.edges[j]), LG0); Lu = min(L1, T.lb)
+    if Llo < Lu                                                         # y in [Y1, edges[j] / sqrt|mu|]: dy = -(y/2) dL
+        gx, gw = GA8; npl = ceil(Int, Lu - Llo); h = (Lu - Llo) / npl; s = zero(ComplexF64)
         @inbounds for p in 1:npl, g in eachindex(gx)
             L = Llo + h * (p - 0.5 + gx[g] / 2)
             s += gw[g] * cis(mu * exp(lq - L)) * exp((lq - L) / 2) * lookupA(T, L, der)
@@ -1488,8 +2037,15 @@ function yrawA_near(T::LTab, lq::Float64, mu::Float64, der::Bool, Y::YN)
     end
     ebuf = Vector{ComplexF64}(undef, neul + 1); a2 = zero(ComplexF64)
     k0 = j == 1 ? 1 : Y.yend[j-1] + 1
+    ybe = exp((lqe - T.lb) / 2); pbe = ybe < Y.edges[end] ? searchsortedlast(Y.edges, ybe) : 0
+    (pbe > 0 && Y.edges[pbe] == ybe) && (pbe = 0)
     @inbounds for p in j:np
-        for m in k0:Y.yend[p]; a2 += yw[m] * complex(yc[m], smu * ys[m]) * lookupA(T, lqe - ylog[m], der); end
+        if p == pbe
+            n = Y.yend[p] - k0 + 1
+            a2 += ypanel(T, lqe, smu, der, true, Y.edges[p], ybe, n) + ypanel(T, lqe, smu, der, true, ybe, Y.edges[p+1], n)
+        else
+            for m in k0:Y.yend[p]; a2 += yw[m] * complex(yc[m], smu * ys[m]) * lookupA(T, lqe - ylog[m], der); end
+        end
         k0 = Y.yend[p] + 1
         p >= first && (ebuf[p-first+1] = a2)
     end
@@ -1504,12 +2060,19 @@ kernel exp(i mu y^2), mu = sg - 4 lam ct/q^2, and is taken by the same rule in y
 function yint(Q::PQ2, q::Float64, sg::Int, der::Bool, Yin::Union{YN,Nothing} = nothing)
     T, lq, mode, Y, YS, mu, lqe, lo, hi = yplan(Q, q, sg, Yin)
     ensure!(Q, T, lo, hi)
+    yb = exp((lq - T.lb) / 2)                        # (the image of the break in y; 0 where there is none)
     J = if mode == 0
         yraw(T, lq, sg, der, false, Y)
+    elseif mode == 1 && T.turn && !TURNOLD[] && YDE[]
+        (yb < 0.9 * YS.edges[end] ? yheadtail(T, lq, sg, der, false, YS, yb) : yraw(T, lq, sg, der, false, YS, yb)) + yrawA_near2(T, lq, mu, der, Y)
     elseif mode == 1
-        yraw(T, lq, sg, der, false, Y) + yrawA_near(T, lq, mu, der, Y)
+        yraw(T, lq, sg, der, false, YS, yb) + yrawA_near(T, lq, mu, der, Y)
+    elseif T.turn && !TURNOLD[] && YDE[]               # (where the break's image lies past the rule, the rule with Euler)
+        ybe = exp((lqe - T.lb) / 2); se = mu >= 0 ? 1 : -1
+        (yb < 0.9 * YS.edges[end] ? yheadtail(T, lq, sg, der, false, YS, yb) : yraw(T, lq, sg, der, false, YS, yb)) +
+            (ybe < 0.9 * Y.edges[end] ? yheadtail(T, lqe, se, der, true, Y, ybe) : yraw(T, lqe, se, der, true, Y, ybe)) / sqrt(abs(mu))
     else
-        yraw(T, lq, sg, der, false, YS) + yraw(T, lqe, mu >= 0 ? 1 : -1, der, true, Y) / sqrt(abs(mu))
+        yraw(T, lq, sg, der, false, YS, yb) + yraw(T, lqe, mu >= 0 ? 1 : -1, der, true, Y, exp((lqe - T.lb) / 2)) / sqrt(abs(mu))
     end
     imag(cis(-sg * pi / 4) * J) / pi^1.5
 end
@@ -1518,6 +2081,30 @@ near x*, |mu| < MUS), 2 (the turning side elsewhere)"""
 function yplan(Q::PQ2, q::Float64, sg::Int, Yin::Union{YN,Nothing})
     T = tabof(Q, sg)
     lq = 2 * log(abs(q) / 2)
+    if T.turn && !TURNOLD[]                          # (the ray split: the rules of the monotone side, `trules`)
+        ct = sg * Q.c0; kap = 4 * Q.lam * ct / q^2; mu = sg - kap; k = yrulek(Q)
+        yb = exp((lq - T.lb) / 2)
+        if abs(mu) < MUS
+            # (near x*: `yrawA_near` reaches L = lq + log|mu| - 2 log Y_1; below, A ~ om^(1 + r/2) is negligible (unbuilt
+            # cells of the table give A = 0), so the table is not built to LG0 as on the old route)
+            Y = Yin === nothing ? ybase(k, nhfor(yb)) : Yin
+            lo = max(LG0, min(lq - Y.ylog[end], lq + log(max(abs(mu), 1e-12)) - 2 * log(Y.edges[end]))) - 1e-9
+            return (T, lq, 1, Y, Y, mu, 0.0, lo, max(lq - 2 * log(Y.eps), LA1))
+        end
+        lqe = lq + log(abs(mu))
+        Y = Yin === nothing ? ybase(k, nhfor(sqrt(abs(mu)) * yb)) : Yin
+        YS = Yin === nothing ? srule2(Q, T, k, kap, mu, nhfor(yb)) : Yin
+        lo = min(lq - YS.ylog[end], lqe - Y.ylog[end]) - 1e-9
+        if YDE[]                                     # (the head to Y_h, the DE tail's nodes to x = Y_h^2 + 124)
+            ybe = sqrt(abs(mu)) * yb
+            yhS = YS.edges[clamp(searchsortedfirst(YS.edges, max(yb, sqrt(pi))), 1, length(YS.edges))]
+            yhA = Y.edges[clamp(searchsortedfirst(Y.edges, max(ybe, sqrt(pi))), 1, length(Y.edges))]
+            loS = yb < 0.9 * YS.edges[end] ? lq - log(yhS^2 + 130) : lq - YS.ylog[end]
+            loA = ybe < 0.9 * Y.edges[end] ? lqe - log(yhA^2 + 130) : lqe - Y.ylog[end]
+            lo = min(loS, loA) - 1e-9
+        end
+        return (T, lq, 2, Y, YS, mu, lqe, lo, max(max(lq, lqe) - 2 * log(Y.eps), LA1))
+    end
     if T.turn
         Y = Yin === nothing ? YT : Yin
         ct = sg * Q.c0; mu = sg - 4 * Q.lam * ct / q^2
@@ -1528,6 +2115,162 @@ function yplan(Q::PQ2, q::Float64, sg::Int, Yin::Union{YN,Nothing})
     end
     Y = Yin === nothing ? yrule(Q) : Yin
     (T, lq, 0, Y, Y, 0.0, 0.0, lq - Y.ylog[end] - 1e-9, lq - 2 * log(Y.eps))
+end
+
+# ------------------------------------------------------------------ the tail of the rule in y by the DE rule -------
+# The turning side's rules in y (the ray split) end where S and A are smooth (beyond the break's image), so their tails
+# are taken in x = y^2 by the double-exponential rule for Fourier-type integrals of Ooura and Mori (1999):
+#   int_0^inf f(t) e^{i s t} dt = M h sum_k [ f(M phi(t_k)) phi'(t_k) cos(M phi(t_k)) ]_{t_k = (k - 1/2) h}
+#                                 + i s M h sum_k [ f(M phi(t_k)) phi'(t_k) sin(M phi(t_k)) ]_{t_k = k h},   M h = pi,
+#   phi(t) = t / (1 - exp(-2t - alpha (1 - e^{-t}) - beta (e^t - 1))), beta = 1/4, alpha = beta/sqrt(1 + M log(1 + M)/(4 pi)),
+# with f(t) = (x0 + t)^{-1/2} G(lq - log(x0 + t)): 167 nodes (h = 1/8) against 640 and more for the half periods of the
+# rule with Euler's transformation (the two 1e-14 apart).
+const YDE = Ref(true)                                # (false: the base rules to their end with Euler, as before)
+const DEH = 0.125
+"the DE nodes x and weights M h phi' cos (wc) and M h phi' sin (ws), where the weight exceeds 1e-17"
+const DERULE = let h = DEH, M = pi / h, beta = 0.25, alpha = beta / sqrt(1 + M * log(1 + M) / (4pi)), a = 2 + alpha + beta, b = ((alpha - beta) + a^2) / 2
+    function phid(t)                                 # (phi, phi', phi - t; near 0, D = a t - b t^2 + ...)
+        abs(t) < 1e-8 && return 1 / (a - b * t), b / a^2, 1 / a - t
+        E = exp(-2t - alpha * (1 - exp(-t)) - beta * (exp(t) - 1)); D = 1 - E
+        t / D, (D - t * E * (2 + alpha * exp(-t) + beta * exp(t))) / D^2, t * E / D
+    end
+    xc = Float64[]; wc = Float64[]; xs = Float64[]; ws = Float64[]
+    for k in -600:600                                # (the sine and cosine of M phi near k pi from M (phi - t): no cancellation)
+        t = (k - 0.5) * h; ph, dph, dl = phid(t); x = M * ph; w = M * h * dph * (t > 1 ? (-1)^k * sin(M * dl) : cos(x))
+        isfinite(w) && abs(w) > 1e-17 && x > 0 && (push!(xc, x); push!(wc, w))
+        t = k * h; ph, dph, dl = phid(t); x = M * ph; w = M * h * dph * (t > 1 ? (-1)^k * sin(M * dl) : sin(x))
+        isfinite(w) && abs(w) > 1e-17 && x > 0 && (push!(xs, x); push!(ws, w))
+    end
+    (xc, wc, xs, ws)
+end
+"""int_{x0}^inf x^{-1/2} e^{i s x} G(lq - log x) dx (G = S or S', or A or A' + i B with isA) by the DE rule"""
+function ytail(T::LTab, lq::Float64, s::Int, der::Bool, isA::Bool, x0::Float64)
+    xc, wc, xs, ws = DERULE
+    c = 0.0im; sn = 0.0im
+    @inbounds for k in eachindex(xc)
+        x = x0 + xc[k]; L = lq - log(x)
+        c = muladd(wc[k] / sqrt(x), isA ? lookupA(T, L, der) : lookup(T, L, der), c)
+    end
+    @inbounds for k in eachindex(xs)
+        x = x0 + xs[k]; L = lq - log(x)
+        sn = muladd(ws[k] / sqrt(x), isA ? lookupA(T, L, der) : lookup(T, L, der), sn)
+    end
+    cis(s * x0) * (c + im * s * sn)
+end
+"""2 int_0^inf exp(i s y^2) G dy as `yraw`, but by the rule Y only up to its first edge Y_h >= max(yb, sqrt(pi)) (G jumps at yb,
+the break's image) and beyond by the DE rule in x = y^2 (G smooth there)"""
+function yheadtail(T::LTab, lq::Float64, s::Int, der::Bool, isA::Bool, Y::YN, yb::Float64)
+    ph = searchsortedfirst(Y.edges, max(yb * (1 + 1e-12), sqrt(pi) * (1 - 1e-12))) - 1    # (edges[ph + 1] = Y_h)
+    ph = clamp(ph, 1, length(Y.yend))
+    Le = lq - 2 * log(Y.eps)
+    acc = if isA
+        Le >= LA1 ? Y.eps * lookupA(T, Le, der) : apanel(T, lq, Le, der)
+    else
+        de = lookup(T, Le, true)
+        der ? Y.eps * (-0.5 + (de + 0.5) / 2) : Y.eps * (lookup(T, Le, false) - 1 + (de + 0.5))
+    end
+    ylog = Y.ylog; yc = Y.yc; ys = Y.ys; yw = Y.yw
+    pb = Y.eps < yb < Y.edges[end] ? searchsortedlast(Y.edges, yb) : 0
+    pb > 0 && Y.edges[pb] == yb && (pb = 0)
+    k0 = 1
+    @inbounds for p in 1:ph
+        if isA && p < pb                             # (A = 0 below the break's image)
+        elseif p == pb
+            n = Y.yend[p] - k0 + 1
+            acc += ypanel(T, lq, s, der, isA, Y.edges[p], yb, n) + ypanel(T, lq, s, der, isA, yb, Y.edges[p+1], n)
+        elseif isA
+            for m in k0:Y.yend[p]; acc += yw[m] * complex(yc[m], s * ys[m]) * lookupA(T, lq - ylog[m], der); end
+        else
+            for m in k0:Y.yend[p]; acc += yw[m] * complex(yc[m], s * ys[m]) * lookup(T, lq - ylog[m], der); end
+        end
+        k0 = Y.yend[p] + 1
+    end
+    2 * acc + ytail(T, lq, s, der, isA, Y.edges[ph+1]^2)
+end
+
+"""J_A = 2 int_0^inf exp(i mu y^2) A(lq - 2 log y) dy near x* (|mu| < MUS) on the turning side of the ray split, where A has
+no chirp and is zero below the break's image y_b: the rule Y from y_b to its first edge Y_h >= max(y_b, sqrt pi), then Gauss in
+L (8 points, panels of width <= 1) down to x = y^2 = X_1 = max(Y_h^2, pi/|mu|) (there mu x < pi: the kernel is slow), then the
+DE tail in x' = |mu| x (dropped for |mu| < 1e-14, where it is below 1e-20)"""
+function yrawA_near2(T::LTab, lq::Float64, mu::Float64, der::Bool, Y::YN)
+    yb = exp((lq - T.lb) / 2)
+    ph = clamp(searchsortedfirst(Y.edges, max(yb * (1 + 1e-12), sqrt(pi) * (1 - 1e-12))) - 1, 1, length(Y.yend))
+    pb = Y.eps < yb < Y.edges[end] ? searchsortedlast(Y.edges, yb) : 0
+    pb > 0 && Y.edges[pb] == yb && (pb = 0)
+    ylog = Y.ylog; yw = Y.yw
+    acc = 0.0im; k0 = 1
+    @inbounds for p in 1:ph
+        if p < pb
+        elseif p == pb
+            n = Y.yend[p] - k0 + 1
+            acc += ypanel(T, lq, mu, der, true, Y.edges[p], yb, n) + ypanel(T, lq, mu, der, true, yb, Y.edges[p+1], n)
+        else
+            for m in k0:Y.yend[p]; acc += yw[m] * cis(mu * exp(ylog[m])) * lookupA(T, lq - ylog[m], der); end
+        end
+        k0 = Y.yend[p] + 1
+    end
+    J = 2 * acc
+    Xh = Y.edges[ph+1]^2; amu = abs(mu); X1 = max(Xh, pi / max(amu, 1e-14))
+    Lhi = lq - log(Xh); Llo = lq - log(X1)
+    if Llo < Lhi                                     # (2 int e^{i mu y^2} A dy = int y e^{i mu y^2} A dL, y = e^{(lq - L)/2})
+        gx, gw = GA8; npl = ceil(Int, Lhi - Llo); h = (Lhi - Llo) / npl; s = zero(ComplexF64)
+        @inbounds for p in 1:npl, g in eachindex(gx)
+            L = Llo + h * (p - 0.5 + gx[g] / 2); y2 = exp(lq - L)
+            s += gw[g] * cis(mu * y2) * sqrt(y2) * lookupA(T, L, der)
+        end
+        J += h / 2 * s
+    end
+    amu >= 1e-14 && (J += ytail(T, lq + log(amu), mu >= 0 ? 1 : -1, der, true, amu * X1) / sqrt(amu))
+    J
+end
+
+"the index into YNS of the law's rule in y (`yrule`)"
+yrulek(Q) = (cm = Q.cmin; cm >= -20 ? 1 : cm >= -60 ? 2 : cm >= -200 ? 3 : 4)
+const YBPAR = ((1, 0, 10), (2, 2, 16), (3, 6, 24), (4, 10, 40))     # (osub, nfh, ngyf) of YNS
+const YBASE = Dict{Tuple{Int,Int},YN}()
+"the rule YNS[k] with nh half periods (made at the first use)"
+ybase(k::Int, nh::Int) = nh == NHALF ? YNS[k] :
+    lock(() -> get!(() -> ynodes(nh, 10, 20; osub = YBPAR[k][1], nfh = YBPAR[k][2], ngyf = YBPAR[k][3]), YBASE, (k, nh)), YCHLOCK)
+"""the half periods a rule needs for yb to lie before its Euler part (NHALF at least, a multiple of 32, at most NHMAX: beyond,
+the break's image lies past the rule, where the chirp that S carries below it has the phase theta_b (y/y_b)^2, nearly
+constant over the Euler part, and the rule integrates S = Psi as if there were no break)"""
+nhfor(yb::Float64) = (n = (yb / 0.95)^2 / pi + 21; n <= NHALF ? NHALF : n > NHMAX ? NHALF : 32 * ceil(Int, n / 32))
+const NHMAX = 512
+const NGC2 = 12
+"""the rule in y for S on the turning side (the ray split): the base rule, and where |mu| > 2 the half periods of
+exp(i |mu|_max y^2) below y_top = sqrt(theta_b / kappa_lo) merged in with NGC2 points each (S carries the chirp e^{-i lam u*} A
+below the break's image, lam u* <= theta_b = lam ct e^{-L_b}); one rule a bucket kappa in [2^j, 2^{j+1}), kept in the table"""
+function srule2(Q::PQ2, T::LTab, k::Int, kap::Float64, mu::Float64, nh::Int)
+    abs(mu) <= 2 && return ybase(k, nh)
+    j = floor(Int, log2(kap))
+    lock(YCHLOCK) do
+        get!(T.yr, (j, nh)) do
+            klo = 2.0^j; mmax = 1 + 2klo; Yb = ybase(k, nh)
+            ytop = min(sqrt(T.sg * Q.c0 * Q.lam * exp(-T.lb) / klo), Yb.edges[end-Yb.neul-1])
+            ce = [sqrt(i * pi / mmax) for i in 1:ceil(Int, mmax * ytop^2 / pi)]
+            isempty(ce) ? Yb : ymerge(Yb, ce, NGC2)
+        end
+    end::YN
+end
+"the rule Y with the extra edges ce (the panels within [ce[1], ce[end]] get n points at least, the others those of Y)"
+function ymerge(Y::YN, ce::Vector{Float64}, n::Int)
+    ye = sort!(vcat(Y.edges, ce))
+    keep = trues(length(ye)); for i in 2:length(ye); ye[i] - ye[i-1] < 1e-12 * ye[i] && (keep[i] = false); end
+    ye = ye[keep]
+    nY = diff(vcat(0, Y.yend))
+    ly = Float64[]; yc = Float64[]; ys = Float64[]; yw = Float64[]; yend = Int[]
+    for p in 1:length(ye)-1
+        a, b = ye[p], ye[p+1]
+        nb = nY[clamp(searchsortedlast(Y.edges, a * (1 + 1e-13)), 1, length(nY))]
+        m = (a >= ce[1] * (1 - 1e-12) && b <= ce[end] * (1 + 1e-12)) ? max(n, nb) : nb
+        gx, gw = gaussn(m)
+        hh = (b - a) / 2; mid = (b + a) / 2
+        for g in eachindex(gx)
+            y = mid + hh * gx[g]; push!(ly, 2 * log(y)); push!(yc, cos(y * y)); push!(ys, sin(y * y)); push!(yw, hh * gw[g])
+        end
+        push!(yend, length(ly))
+    end
+    YN(ly, yc, ys, yw, yend, Y.neul, ye[1], ye)
 end
 
 side(q) = q > 0 ? -1 : 1
