@@ -94,9 +94,9 @@ Values come from the old engines in three situations only. A normal component (`
 the package (`ltratio_mom`, `coef_cdf` and its companions, `ltratio_lincdf`, `power_envelope`, `ltratio_region`, the
 ADFmax functions, the point-optimal statistic) are computed as before. `verified = true` adds a second evaluation by
 the old checked engines, the classical engine for a case string and the general engine otherwise, and compares. And
-where the table of a law is not resolved (fixed starts with |c g0| of 80 and more, and no deterministic terms with c >= 10
-and c0 just below c at positive arguments), the value is handed to those engines with a warning that names
-the case. Above c = 12 the six functions raise an `ArgumentError`, and with a fixed start above c = 3: there the
+where the table of a law is not resolved (the kind known: a fixed start of gamma0 = 3 with c0 != 0 from |c gamma0| = 180, with an
+intercept or a trend, on the side on which the parabola turns), the value is handed to those engines with a warning
+that names the case; with an intercept the general engine refuses such a law, and the call is an error. Above c = 12 the six functions raise an `ArgumentError`, and with a fixed start above c = 3: there the
 table is left unresolved for a start of order one (at c = 4 from gamma0 = 1 with a linear trend), and the old engines
 are documented to 3e-6 only and refuse some of the cases.
 

@@ -17,6 +17,16 @@
   and 0.1 to 0.2 ms for a further one; `DFLimit.DFDet.DFPar.TURNOLD[] = true` restores that computation). Above the
   unit root with c0 > c the values are no longer handed to the old engines; with an intercept, c = 4 and c0 = 6 the
   window was off by 5e-9.
+- **Laws that were handed to the old engines and no longer are** (December 3, 2026). Above the unit root with c0 just
+  below c (c = 10 to 12, c0 = c - 1, positive arguments) the coefficients of the determinant were interpolated across
+  its peak to 5e-11 only; the peak's root is now taken out before interpolating, and a first value takes 8 to 19 ms
+  where the hand-over took 0.3 s a value (and returned values off by up to 0.44 with no deterministic terms). With a
+  fixed start and |c gamma0| of 80 and more a phase rate was aliased and the series near zero ignored the start's
+  scale; both are corrected, and the law d(r) = 1 + r with a fixed start, refused before, is computed. Values of other
+  laws move by at most 7e-11 (above the unit root with 0 <= c0 < c) and 1e-11 (fixed starts from |c gamma0| = 25);
+  the rest are bit for bit those of before. On the side on which the parabola turns two rules were corrected: near
+  x* far below the unit root (off by 5e-9 at c = -80, c0 = 2 with no deterministic terms), and the tail of the
+  oscillating part with a fixed start far below the unit root (F off by 2e-5 at gamma0 = 2, c = -60, c0 = 5).
 - **Breaking.** The keywords `engine` and `method` are removed from these six functions (an `ArgumentError` names
   them); no engine is chosen by speed any more. A fixed start (gamma0 != 0) with c > 3 is refused (the table is not
   resolved there for a start of order one, and the old engines are not reliable). c > 12 is refused (the transform is not resolved in double precision
@@ -27,7 +37,7 @@
   engines refuse the case.
 - **What still comes from the old engines:** a normal component (`rho != 1`), the other functions (`ltratio_mom`,
   `coef_*`, `ltratio_lincdf`, `power_envelope`, `ltratio_region`, `adfmax_*`, `pt_*`), and the few laws whose table is
-  not resolved (fixed starts with |c g0| of 80 and more; no deterministic terms with c >= 10 and c0 just below c at positive arguments), with a
+  not resolved (the kind known: a fixed start of gamma0 = 3 with c0 != 0 from |c gamma0| = 180), with a
   warning that names the case. The old functions remain as `DFLimit.DFDet.dist_cdf_old`, `dist_pdf_old`,
   `dist_quantile_old` and `DFLimit.DFExact.ltratio_dist_old`, `ltratio_icdf_old`.
 - Built laws are cached (eight of them; `DFLimit.DFDet.empty_caches!()`), and a vector of arguments goes over the

@@ -493,10 +493,11 @@ end
         @test el < 60
         @test footprint() - f0 < 100 * 2^20
         # a fixed start: d(r) = 1 + r at c = 0, g0 = 1 (the wide U-shapes beyond the cap from |t| = 3400 on), refused before
-        # the outer sum as well, with the count at the placed abscissas
+        # the outer sum as well, with the count at the placed abscissas (the general engine itself: the formula along
+        # parabolas no longer hands this law on, see test/parabola.jl)
         Dr = Determ([0.0, 1.0], [reshape([1.0, 1.0], 2, 1)], "1+r")
         DFDet.cpath(model(prep(Dr), :fixed, 1.0), 0.0)   # (the code compiled; the timed call builds the path again)
-        el = @elapsed e = try; with_logger(NullLogger()) do; dist_cdf(Dr, [-2.0], 0.0; start = :fixed, gamma0 = 1.0); end; nothing; catch err; err; end
+        el = @elapsed e = try; with_logger(NullLogger()) do; DFLimit.DFDet.dist_cdf_old(Dr, [-2.0], 0.0; start = :fixed, gamma0 = 1.0); end; nothing; catch err; err; end
         @test e isa ErrorException && occursin("the U-shapes of the fixed start", e.msg) && occursin("USHAPE_MAXNODES", e.msg)
         @test el < 60
         # the caps of the outer hyperbola (a factor hfac of its step far below one) and of the grid of the moments (c far

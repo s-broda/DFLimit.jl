@@ -118,6 +118,88 @@ errp(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprin
         Fc = [DFLimit.DFExact.ltratio_dist_old(2, x, "DK", 11.0; c0 = 12.0, engine = :classical) for x in xs]
         @test xs[2] < -1000 && Q.neng == 0 && maximum(abs, F .- Fc) < 1e-10
     end
+    @testset "the monotone side above the unit root with c0 < c (no longer handed on)" begin
+        # c = 10 to 12, c0 = c - 1, q > 0: P(s) is near zero at the peak u_c = (c - c0)/om above the unit root, and its
+        # coefficients interpolated in z left dPsi/dL off by 1e-7 and the table unresolved (6.5e-9 to 1.1e-8, every value
+        # handed on).  With the peak's root factored out (PKROOT) the table resolves; against the classical line integral
+        # where it takes the argument (the lower part of the law; above, its paths exceed the engine's bounds)
+        PD = DP.DFPar
+        for (D, cas, c) in ((trend(-1), "DK", 10.0), (trend(0), "DU", 12.0), (trend(1), "DT", 10.0))
+            Q = PD.parab2(D, c; c0 = c - 1)
+            xs = [PD.pquantile(Q, p) for p in (0.01, 0.05)]
+            F = PD.pcdf(Q, xs); f = PD.ppdf(Q, xs)
+            Fc = [DFLimit.DFExact.ltratio_dist_old(2, x, cas, c; c0 = c - 1, method = :single, engine = :classical) for x in xs]
+            fc = [DFLimit.DFExact.ltratio_dist_old(1, x, cas, c; c0 = c - 1, method = :single, engine = :classical) for x in xs]
+            @test Q.neng == 0 && Q.tabs[2].unres <= PD.TTOLD[]
+            @test maximum(abs, F .- Fc) < 1e-12
+            @test maximum(abs.(f .- fc) ./ fc) < 1e-9
+        end
+    end
+    @testset "a fixed start with |c gamma0| >= 80 (no longer handed on)" begin
+        # an intercept at c = -80, gamma0 = 1 with c0 = 2 (q < 0: the turning side) and c0 = -2 (q < 0: the monotone side),
+        # a trend at c = -40, gamma0 = 3 (|c g0| = 120, c0 = 0) and no deterministic terms at c = -100, gamma0 = 1, c0 = 2.
+        # The start's noncentral phase rate taken from a wrapped angle and the extrapolation near z = 0 beyond the start's
+        # scale had left the tables unresolved (2e-8 to 5e-7) and every value handed on; the classical contour integral is
+        # no reference there (its F off by 4e-7 at c0 = -2, its density by 0.4 at c0 = 5).  Against the formula on a grid
+        # twice as fine (gsub 12, panel ratio 1.05, half the phase a panel)
+        PD = DP.DFPar
+        for (D, c, g0, c0) in ((trend(0), -80.0, 1.0, 2.0), (trend(0), -80.0, 1.0, -2.0), (trend(1), -40.0, 3.0, 0.0), (trend(-1), -100.0, 1.0, 2.0))
+            kw = (; c0, start = :fixed, gamma0 = g0)
+            Q = PD.parab2(D, c; kw...)
+            xs = [PD.pquantile(Q, p) for p in (0.01, 0.5, 0.99)]
+            F = PD.pcdf(Q, xs); f = PD.ppdf(Q, xs)
+            Qf = PD.parab2(D, c; kw..., gsub = 12, ratio_up = 1.05, phmax = 0.5)
+            Ff = PD.pcdf(Qf, xs); ff = PD.ppdf(Qf, xs)
+            @test Q.neng == 0 && Qf.neng == 0
+            @test all(T -> T === nothing || T.unres <= PD.UNRESMAX[], Q.tabs)
+            @test maximum(abs, F .- Ff) < 3e-11
+            @test maximum(abs.(f .- ff) ./ ff) < 1e-8
+        end
+        # the same unwrapped phase rate below |c g0| = 80: d(r) = 1 + r at c = 0, g0 = 1 (lam = 1), whose tables were
+        # unresolved at 8e-5 and 3e-5 (F off by 5e-6) and whose values went to the general engine, which refuses it
+        # (USHAPE_MAXNODES, test/general)
+        Dr = Determ([0.0, 1.0], [reshape([1.0, 1.0], 2, 1)], "1+r")
+        Q = PD.parab2(Dr, 0.0; start = :fixed, gamma0 = 1.0); Qf = PD.parab2(Dr, 0.0; start = :fixed, gamma0 = 1.0, gsub = 4, ratio_up = 1.2, phmax = 2.0)
+        xs = [-2.0, -1.0, 0.5, 2.0]
+        F = PD.pcdf(Q, xs); Ff = PD.pcdf(Qf, xs)
+        @test Q.neng == 0 && maximum(abs, F .- Ff) < 1e-12 && all(T -> T.unres <= PD.TTOLD[], Q.tabs)
+        @test dist_cdf(Dr, [-2.0], 0.0; start = :fixed, gamma0 = 1.0)[1] ≈ F[1] atol = 1e-14
+    end
+    @testset "near x* far below the unit root (A by the table's leaves)" begin
+        # no deterministic terms at c = -80, c0 = 2 (A rises by e^11 a unit of L just below the break): the Gauss panels of
+        # width 1 in L left F off by 5e-9 and f by 3e-7 near x* (found by the C port).  Against the classical conditional
+        # integral and the windowed route of 0.6.0 (the classical line integral is itself off by 3e-7 at x*(1 + 1e-5)); the
+        # density there is about 1e-12.  And a trend at c = -100, c0 = 6 (F was off by 1.6e-6) against the windowed route
+        PD = DP.DFPar
+        Q = PD.parab2(trend(-1), -80.0; c0 = 2.0); xst = -2 * sqrt(Q.lam * 2.0)
+        xs = [xst * (1 + e) for e in (-1e-2, -1e-5, 0.0, 1e-5, 1e-2)]
+        F = PD.pcdf(Q, xs); f = PD.ppdf(Q, xs[[1, 2, 4, 5]])
+        Fc = with_logger(NullLogger()) do
+            [DFLimit.DFExact.ltratio_dist_old(2, x, "DK", -80.0; c0 = 2.0, method = :double, engine = :classical) for x in xs]
+        end
+        @test Q.neng == 0 && maximum(abs, F .- Fc) < 1e-11 && maximum(abs, f) < 1e-10
+        for (D, c, c0) in ((trend(-1), -80.0, 2.0), (trend(1), -100.0, 6.0))
+            Qn = PD.parab2(D, c; c0); xst = -2 * sqrt(Qn.lam * c0)
+            xs = [xst * (1 + e) for e in (-1e-2, -1e-5, 0.0, 1e-5, 1e-2)]
+            Fn = PD.pcdf(Qn, xs)
+            PD.TURNOLD[] = true
+            Fo = try; PD.pcdf(PD.parab2(D, c; c0), xs); finally; PD.TURNOLD[] = false; end
+            @test maximum(abs, Fn .- Fo) < 1e-11
+        end
+    end
+    @testset "a fixed start far below the unit root on the turning side (A turning along the DE tail)" begin
+        # no deterministic terms, gamma0 = 2, c = -60, c0 = 5 (|c g0| = 120): A keeps a phase of about one radian a unit of
+        # x along the DE tail of its rule in y, which the rule of Ooura and Mori does not resolve (F off by up to 2.2e-5,
+        # alternating, the density right; found by the main session).  Against the classical line integral, and the
+        # density against the five-point difference of F
+        PD = DP.DFPar
+        Q = PD.parab2(trend(-1), -60.0; c0 = 5.0, start = :fixed, gamma0 = 2.0)
+        xs = [PD.pquantile(Q, p) for p in (1e-3, 0.5, 0.999)]
+        F = PD.pcdf(Q, xs); f = PD.ppdf(Q, xs)
+        Fs = [DFLimit.DFExact.ltratio_dist_old(2, x, "DK", -60.0; c0 = 5.0, g0 = 2.0, method = :single, engine = :classical) for x in xs]
+        h = 2e-3; fdd = [(-PD.pcdf(Q, x + 2h) + 8 * PD.pcdf(Q, x + h) - 8 * PD.pcdf(Q, x - h) + PD.pcdf(Q, x - 2h)) / (12h) for x in xs]
+        @test Q.neng == 0 && maximum(abs, F .- Fs) < 1e-10 && maximum(abs, fdd .- f) < 1e-9
+    end
     @testset "a vector of arguments over the threads: the scalar calls" begin
         xs = collect(range(-4.0, 1.0, length = 200))
         for (D, c, kw) in ((trend(0), -5.0, (;)), (trend(-1), 0.0, (; c0 = 2.0)), (trend(1), -10.0, (; start = :stationary)))
