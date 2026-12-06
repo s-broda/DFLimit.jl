@@ -48,7 +48,9 @@ spec(cas; g0 = 0.0) = MD.case_spec(cas, g0)
         @test abs(coef_icdf(0.05, D) - coef_quantile(D, 0.05)) < 1e-8
         @test adfmax_cdf(-3.0, D) == GEM.adfmax_cdf(D, [-3.0], 0.0)[1]
         @test ltratio_lincdf(-0.3, -3.5, D, -5) == lin_cdf(D, [-0.3], -3.5, -5.0)[1]
-        @test ltratio_region((type = "parabola", x = -3.0), D, -5) == DFLimit.DFDet.dist_cdf_old(D, [-3.0], -5.0)[1]   # (the region keeps the old engine)
+        @test ltratio_region((type = "parabola", x = -3.0), D, -5) == dist_cdf(D, [-3.0], -5.0)[1]   # (the parabola is the t-ratio: the formula along parabolas)
+        @test abs(ltratio_region((type = "parabola", x = -3.0), D, -5) - DFLimit.DFDet.dist_cdf_old(D, [-3.0], -5.0)[1]) < 1e-10
+        @test ltratio_region((type = "parabola", x = -1.0, c0 = 3.0), D, -5; start = :stationary) == dist_cdf(D, [-1.0], -5.0; c0 = 3.0, start = :stationary)[1]
         @test ltratio_cdf(x, D, -5; start = :stationary) == dist_cdf(D, x, -5.0; start = :stationary)
         @test ltratio_cdf(-2.0, detrend_first(perron(:B, 0.5)), -5) == dist_cdf(detrend_first(perron(:B, 0.5)), [-2.0], -5.0)[1]
         @test power_envelope(-10.0, trend(0)) == power_envelope(-10.0, "DK") && power_envelope(-10.0, trend(1)) == power_envelope(-10.0, "DG")

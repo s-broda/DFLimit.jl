@@ -4633,8 +4633,8 @@ end
 
 The probability P{U <= g(V)} of a region of the plane below a curve (as DFLimit's ltratio_region), for the boundaries
 that the contour integral delivers: bnd = (type = "line", a, b) (g(v) = b + a v, `lin_cdf`) and (type = "parabola", x,
-c0 = 0) (g(v) = x sqrt(v) + c0 v, the t-ratio, `dist_cdf`).  The weighted-average-power boundary ("wap") and a general
-function ("fun") are refused: the kernels of the contour integral are in closed form for boundaries that are quadratic in
+c0 = 0) (g(v) = x sqrt(v) + c0 v, the t-ratio: `dist_cdf`, the formula along parabolas, whose keywords it then takes).
+The weighted-average-power boundary ("wap") and a general function ("fun") are refused: the kernels of the contour integral are in closed form for boundaries that are quadratic in
 sqrt(V), and a general g would need a further numerical integration over V inside the integrals over s and t (or the
 conditional integral representation, which conditions on V and is not used here).
 """
@@ -4646,7 +4646,7 @@ function region_prob(D::Determ, bnd, c::Real = 0.0; kw...)
         return lin_cdf(D, [Float64(fld(:b))], Float64(fld(:a)), c; kw...)[1]
     elseif ty == "parabola"
         c0 = fld(:c0); c0 = c0 === nothing ? 0.0 : Float64(c0)
-        return dist_cdf_old(D, [Float64(fld(:x))], c; c0, kw...)[1]
+        return dist_cdf(D, [Float64(fld(:x))], c; c0, kw...)[1]      # (the formula along parabolas; the old engines until December 2026)
     elseif ty in ("wap", "fun")
         throw(ArgumentError("region_prob: the boundary type $ty is not available by the contour integral (its kernels are in closed form for boundaries quadratic in sqrt(V) only)"))
     end
