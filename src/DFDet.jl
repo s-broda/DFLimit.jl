@@ -3885,9 +3885,10 @@ stationary start being that of the first regime, J(0) ~ N(0, omega_1^2/(-2 c_1))
 one regime).  rho (default 1): the limit
 rho tau_{c0} + sqrt(1 - rho^2) Z, Z standard normal and independent of tau_{c0} = (U - c0 V)/sqrt(V), the limit of the
 covariate-augmented t-ratio of Hansen (1995) at c0 = `cadf_c0(c, rho, R)` and of the t-ratio of the slope in a predictive
-regression with a regressor local to unity at c0 = `predictive_c0(c, rho, b)`; method then :auto, :lines (the inversion on
-two lines with the normal component in the kernel) or :mixture (the normal average of the t-ratio's distribution
-function); rho in [-1, 1], rho = 1 this function as without it.
+regression with a regressor local to unity at c0 = `predictive_c0(c, rho, b)`; method then :auto, :shift (the formula
+along parabolas with the shift of the argument, which :auto takes wherever the formula covers the law), :lines (the
+inversion on two lines with the normal component in the kernel) or :mixture (the normal average of the t-ratio's
+distribution function); rho in [-1, 1], rho = 1 this function as without it.
 """
 dist_cdf_old(D::Determ, xs::AbstractVector, c::Union{Real,AbstractVector{<:Real}} = 0.0; start::Symbol = :zero, gamma0::Real = 0.0, gls = nothing,
          phi = nothing, hfac = nothing, verified::Bool = false, vtol::Real = 1e-9, rule::Symbol = :auto, kw...) =
@@ -4151,8 +4152,12 @@ inversion on paths otherwise), with a warning that names the case.  verified = t
 the old checked evaluation (the classical engine with verified = true for the classical cases DK, DU, DT, SK, SU, ST, DG,
 the general engine's checked inversion otherwise), warns where the two differ by more than vtol (the density: relative to
 max(1, f)) and returns the formula's values; where the old engines refuse the case, verified = true raises an
-ArgumentError.  A normal component (rho != 1; the covariate-augmented t-ratio, the predictive regression) is computed by
-the general engine as before (`dist_cdf_old`, whose keywords it takes).  The keywords engine and method were removed.
+ArgumentError.  A normal component (rho != 1; the covariate-augmented t-ratio, the predictive regression) is computed
+through `dist_cdf_old`, whose keywords it takes: by default (method = :auto) by the formula along parabolas with the shift
+of the argument (the value at x/rho with the parabolic transform on the line Im om = (1 - rho^2)/(2 rho^2), the Poisson
+average of the law's table; `shift_both`), with verified = true and outside the formula's range of c by the inversion on
+two lines or the normal average on the old engines as before.  The keywords engine and method were removed (with rho
+the method of the normal component remains).
 The laws built are kept in a small cache (`empty_caches!` clears it); a vector xs goes over the threads.
 """
 dist_cdf(D::Determ, xs::AbstractVector, c::Union{Real,AbstractVector{<:Real}} = 0.0; kw...) = par_dist("dist_cdf", 1, D, xs, c; kw...)

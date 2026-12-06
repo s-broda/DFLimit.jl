@@ -2781,6 +2781,375 @@ function pquantile(Q::PQ2, p::Real; x0::Real = -1.5, tol::Real = 1e-11)
     x
 end
 
+
+# ------------------------------------------------------------------ a normal component: the shift of the argument ----
+# T = rho tau_{c0} + rb Z (0 < rho < 1, rb = sqrt(1 - rho^2), Z standard normal and independent of (U, V)) is X_T/sqrt(V)
+# with X_T = rho (U - c0 V) + rb Z sqrt(V), whose joint characteristic function with V is
+#     phi_T(u, w) = M(i rho u, i (w - rho c0 u) - rb^2 u^2/2).
+# With u' = rho u its parabolic transform is that of tau_{c0} at the shifted argument (om + i rb^2/2)/rho^2, less log rho
+# (a real constant, which the imaginary part of the formula does not see; the shift of the argument):
+#     P(T <= q) = the formula along parabolas at q/rho with Psi on the line Im om = eta = (1 - rho^2)/(2 rho^2),
+#     f_T(q)    = its density at q/rho, divided by rho, with dPsi/dL along that line (L = log|Re om|).
+# Psi is analytic in Im om > 0, continuous down to the real axis and grows like log|om|, so that on the line it is the
+# Poisson average of the real-axis transform, which the law tabulates already (no new transform evaluation):
+#     Psi(x + i eta) = (1/pi) int eta/((x - w)^2 + eta^2) Psi(w) dw.
+# The shifted Psi is tabulated in L = log|x| on each side of the line as the real one (lazy tables `LTab`, monotone: no
+# split, since on the line the chirp of the turning side is a smooth function), its values from the Poisson average
+# (`spois`) below log(eta) + SLTAY and from the expansion in i eta/x (`staylor`) above; a value of F or f is then the
+# formula's integral in y (`yraw`) on that table, about ten microseconds as for the t-ratio itself.  The Poisson average
+# at x: on each side of the real axis a fixed rule in L (Gauss panels of 16 nodes on the leaves of the real table, refined
+# near log(eta) and where the turning side's chirp e^{-i lam c0/w} turns fast; e^L Psi stored at its nodes); on the side
+# of x with |x| >= SW_X eta the kernel's poles at L = log|x| +- i atan(eta/|x|) are taken by panels graded toward log|x|
+# in a window of the fixed panels (the real table looked up at their nodes; the derivative there with dPsi/dL, by parts,
+# so that nothing cancels); on the turning side the chirp part e^{-i lam c0/w} A(w) on |w| < w_c by the double-exponential
+# rule for Fourier integrals in v = 1/|w| (`DERULE`; its nodes fixed, only the kernel taken per x).  Measured on 149 laws
+# (dev/companion/s8_src_check.jl of the branch companion-route): F within 2e-12 of the inversion on two lines, f within
+# 1e-10 (both within 4e-10 of the normal average on the cached law).
+const SLTAY = 9.0                                    # the expansion in i eta/x above log(eta) + SLTAY (|eta/x| <= 1.2e-4)
+const SLLOW = 18.0                                   # the real tables read from log(eta) - SLLOW (below: the value there)
+const SW_R = 0.5                                     # the window's half-width in L about log|x|
+const SW_X = 2.0                                     # the window from |x| = SW_X eta
+const SPHMAX = 6.0                                   # the chirp's phase on a fixed panel at most
+const SGW12 = gauss(12)
+
+"""(Psi, dPsi/dL) at sg e^L from the real table T of side sg, one stencil for the arrays (on the turning side S + e^{-i lam
+u*} A and S' + e^{-i lam u*} (A' + i B), u* = c0/om)"""
+@inline function psi2(Q::PQ2, T::LTab, sg::Int, L::Float64)
+    if !(LG0 <= L < min(T.ltop, LTOP)) || (T.turn && L >= T.lb)
+        v = lookup(T, L, false); d = lookup(T, L, true)
+        if T.turn
+            ch = cis(-Q.lam * Q.c0 * sg * exp(-L)); v += ch * lookupA(T, L, false); d += ch * lookupA(T, L, true)
+        end
+        return v, d
+    end
+    @inbounds lf = Int(T.map[floor(Int, (L - LG0) / WF) + 1])
+    @inbounds mt = T.mt[lf]
+    @inbounds xx = (L - T.lo[lf]) / T.w[lf] * (mt - 1) + 1
+    k = clamp(floor(Int, xx), 3, mt - 3); s = xx - k
+    @inbounds o = T.off[lf] + k
+    d0 = s + 2; d1 = s + 1; d2 = s; d3 = s - 1; d4 = s - 2; d5 = s - 3
+    p01 = d0 * d1; p012 = p01 * d2; p0123 = p012 * d3; p01234 = p0123 * d4
+    q45 = d4 * d5; q345 = d3 * q45; q2345 = d2 * q345; q12345 = d1 * q2345
+    l = (q12345 / -120, d0 * q2345 / 24, p01 * q345 / -12, p012 * q45 / 12, p0123 * d5 / -24, p01234 / 120)
+    v = 0.0im; dv = 0.0im
+    @inbounds for i in 1:6; v = muladd(l[i], T.V[o-3+i], v); dv = muladd(l[i], T.Dv[o-3+i], dv); end
+    if T.turn
+        a = 0.0im; ad = 0.0im; b = 0.0im
+        @inbounds for i in 1:6
+            a = muladd(l[i], T.VA[o-3+i], a); ad = muladd(l[i], T.DA[o-3+i], ad); b = muladd(l[i], T.VB[o-3+i], b)
+        end
+        ch = cis(-Q.lam * Q.c0 * sg * exp(-L))
+        v += ch * a; dv += ch * (ad + im * b)
+    end
+    v, dv
+end
+
+"""the Poisson rule of one side sg of the real axis (see the head of this section)"""
+struct PRule
+    sg::Int
+    pe::Vector{Float64}                              # the panel edges in L; panel p holds the nodes 16(p - 1) + 1 : 16 p
+    w::Vector{Float64}; a::Vector{ComplexF64}        # the nodes w = sg e^L and the weights times e^L Psi(w)/pi
+    wk::Vector{Float64}; ck::Vector{ComplexF64}      # the turning side's chirp part on |w| < w_c: the nodes and the weights times A/v^2/pi
+end
+"""the panel edges refined so that a panel [a, b] is at most h(a) wide"""
+function srefine(edges::Vector{Float64}, h)
+    out = [edges[1]]
+    for i in 1:length(edges)-1
+        a, b = edges[i], edges[i+1]
+        while b - a > h(a) * (1 + 1e-12)
+            a += h(a); push!(out, a)
+        end
+        b > out[end] && push!(out, b)
+    end
+    out
+end
+"""the Poisson rule of side sg for the line Im om = eta: the leaves of the real table (a leaf of 33 points in two panels), at
+most 0.5 wide on [log eta - 4, log eta + 2], 2 elsewhere, 4 below log eta - 6, from log eta - 36 to 60; on the turning
+side the chirp's phase at most SPHMAX a panel on [log w_c, L_b), and below w_c = min(eta/2, lam ct/30, e^{L_b}/2) its part
+by the DE rule in v = 1/|w| (from v_0 = 1/w_c, where its phase lam ct v_0 is 30 at least and the kernel's poles, at |v|
+<= 1/eta, are v_0/2 away)"""
+function prule(Q::PQ2, sg::Int, eta::Float64)
+    T = tabof(Q, sg); turn = T.turn
+    lc = Q.lam * sg * Q.c0
+    le = log(eta); Lmin = le - 36.0; Lmax = 60.0
+    E = Float64[]
+    for i in eachindex(T.lo)
+        push!(E, T.lo[i], T.lo[i] + T.w[i])
+        T.mt[i] > 200 && push!(E, T.lo[i] + T.w[i] / 2)
+    end
+    wc = turn ? min(0.5 * eta, lc / 30, 0.5 * exp(T.lb)) : 0.0
+    lwc = turn ? log(wc) : -Inf
+    turn && isfinite(T.lb) && push!(E, T.lb)
+    turn && push!(E, lwc)
+    append!(E, (Lmin, Lmax, LG0, LTOP, le - 6, le - 4, le + 2))
+    E = sort!(unique!(filter!(L -> Lmin <= L <= Lmax, E)))
+    hmax(L) = (le - 4 <= L <= le + 2) ? 0.5 : L < le - 6 ? 4.0 : 2.0
+    hch(L) = (turn && lwc <= L < T.lb) ? min(hmax(L), SPHMAX * exp(L) / lc) : hmax(L)
+    pe = srefine(E, hch)
+    np = length(pe) - 1
+    w = Vector{Float64}(undef, NG * np); a = Vector{ComplexF64}(undef, NG * np)
+    Llow = max(LG0, le - SLLOW)
+    for p in 1:np
+        lo, hi = pe[p], pe[p+1]; hh = (hi - lo) / 2; m = (lo + hi) / 2
+        for g in 1:NG
+            L = m + hh * GX[g]; Lv = max(L, Llow)     # (below Llow, Psi(0) + O(|w|^{3/4}): the value at Llow, `sreal!`)
+            v = turn && L < lwc ? lookup(T, Lv, false) : psi2(Q, T, sg, Lv)[1]   # (below w_c the chirp part is the DE rule's)
+            k = NG * (p - 1) + g
+            w[k] = sg * exp(L); a[k] = hh * GW[g] * exp(L) * v / pi
+        end
+    end
+    wk = Float64[]; ck = ComplexF64[]
+    if turn
+        xc, wcos, xs, wsin = DERULE
+        v0 = 1 / wc; pre = cis(-lc * v0) / lc / pi
+        for (xx, ww, f) in ((xc, wcos, 1.0 + 0.0im), (xs, wsin, -1.0im))
+            for k in eachindex(xx)
+                v = v0 + xx[k] / lc
+                A = lookupA(T, -log(v), false)
+                A == 0 && continue
+                push!(wk, sg / v); push!(ck, pre * f * ww[k] * A / v^2)
+            end
+        end
+    end
+    PRule(sg, pe, w, a, wk, ck)
+end
+
+"""the law of rho tau_{c0} + rb Z on the shift of the argument: the real law, the Poisson rules, the shifted tables and
+the rules in y: the law's, and for small |q|/rho (where the first panel [0, eps] of the law's rule would take Psi at its
+large-L form below L = 24) one from y = sqrt(pi) 2^-48 with 16 points on half octaves throughout (with the law's 8 points
+an octave below 2^-13 sqrt(pi) the density at x = +-1e-4 was off by up to 7e-7: there f = -2 J/q' divides the y-integral's
+error by q')"""
+mutable struct SQ
+    Q::PQ2; rho::Float64; eta::Float64
+    R::Vector{PRule}                                 # [w > 0, w < 0]
+    tabs::Vector{LTab}                               # the shifted tables [x > 0 (q < 0), x < 0 (q > 0)]
+    Y::YN; YD::YN
+    ok::Bool                                         # the real tables resolved (`unresolved`)
+end
+"""the real tables that the shift reads, both sides from max(LG0, log eta - SLLOW) up (below, the value there: its error in
+the Poisson average is of the order e^{1.75 (log eta - SLLOW)}/eta, 2e-14 eta^0.75)"""
+function sreal!(Q::PQ2, eta::Float64)
+    for sg in (1, -1)
+        T = tabof(Q, sg); ensure!(Q, T, max(LG0, log(eta) - SLLOW), LTOP)
+    end
+    nothing
+end
+"""the law of T = rho tau_{c0} + rb Z (0 < rho < 1) from the law Q of tau_{c0} (`parab2`): its real tables are built here"""
+function sq(Q::PQ2, rho::Float64)
+    eta = (1 - rho^2) / (2 * rho^2)
+    sreal!(Q, eta)
+    ok = !(unresolved(Q, -1.0) || unresolved(Q, 1.0))
+    k = yrulek(Q)
+    YD = ynodes(NHALF, 10, 20; kmin = -48, kfine = -48, osub = max(2, YBPAR[k][1]), nfh = YBPAR[k][2], ngyf = YBPAR[k][3])
+    tabs = [LTab(1), LTab(-1)]
+    for T in tabs; T.ltop = LTOP; end              # (built to LTOP, the one-term form above: no fit)
+    SQ(Q, rho, eta, [prule(Q, 1, eta), prule(Q, -1, eta)], tabs, yrule(Q), YD, ok)
+end
+
+@inline skern(x::Float64, w::Float64, eta::Float64) = (a = x - w; d = a * a + eta * eta; (eta / d, -2 * eta * a / (d * d)))
+"""(Psi, x dPsi/dx) at x + i eta by the Poisson average"""
+function spois(S::SQ, x::Float64)
+    eta = S.eta; v = 0.0im; d = 0.0im
+    for R in S.R
+        np = length(R.pe) - 1
+        win = R.sg * x > 0 && abs(x) >= SW_X * eta
+        p1 = 0; p2 = -1
+        if win
+            lx = log(abs(x))
+            p1 = clamp(searchsortedlast(R.pe, lx - SW_R), 1, np)            # the window: the panels p1:p2
+            p2 = clamp(searchsortedfirst(R.pe, lx + SW_R) - 1, p1, np)
+        end
+        @inbounds for k in eachindex(R.w)
+            p = (k - 1) >> 4 + 1
+            p1 <= p <= p2 && continue
+            K, dK = skern(x, R.w[k], eta)
+            v = muladd(K, R.a[k], v); d = muladd(dK, R.a[k], d)
+        end
+        @inbounds for k in eachindex(R.wk)
+            K, dK = skern(x, R.wk[k], eta)
+            v = muladd(K, R.ck[k], v); d = muladd(dK, R.ck[k], d)
+        end
+        if win
+            vv, dd = swindow(S, R, x, R.pe[p1], R.pe[p2+1])
+            v += vv; d += dd
+        end
+    end
+    v, x * d
+end
+"""the window [Wa, Wb] about log|x| on its side: panels graded toward log|x| (edges 0, +-delta, +-3 delta, ...;
+delta = atan(eta/|x|), the poles' distance from the axis; 12 Gauss nodes, a panel's error below 1e-15 by its distance from
+them), cut at the fixed edges inside it, the real table looked up.  In tau = L - log|x| (exact edges), with x - w =
+-x expm1(tau), so that the kernel's argument does not cancel; the derivative with dPsi/dL and the boundary terms -[K Psi]
+(by parts), whose terms do not cancel (with dK/dx and Psi they cancel from |Psi|/eta to 1/|x|)"""
+function swindow(S::SQ, R::PRule, x::Float64, Wa::Float64, Wb::Float64)
+    Q = S.Q; eta = S.eta; sg = R.sg; T = tabof(Q, sg)
+    lx = log(abs(x)); del = atan(eta / abs(x))
+    ta = Wa - lx; tb = Wb - lx
+    ed = Float64[0.0, ta, tb]
+    r = del; while r < tb; push!(ed, r); r *= 3; end
+    r = del; while -r > ta; push!(ed, -r); r *= 3; end
+    for e in R.pe; Wa < e < Wb && push!(ed, e - lx); end
+    ed = sort!(unique!(filter!(e -> ta <= e <= tb, ed)))
+    gx, gw = SGW12
+    v = 0.0im; d = 0.0im; e2 = eta * eta
+    @inbounds for i in 1:length(ed)-1
+        a, b = ed[i], ed[i+1]; hh = (b - a) / 2; m = (a + b) / 2
+        for g in 1:12
+            t = m + hh * gx[g]; L = lx + t
+            dx = -x * expm1(t)                       # (x - w)
+            f = hh * gw[g] * eta / (dx * dx + e2) / pi
+            pv, pd = psi2(Q, T, sg, L)
+            v = muladd(f * exp(L), pv, v); d = muladd(f * sg, pd, d)
+        end
+    end
+    wa = sg * exp(Wa); wb = sg * exp(Wb)
+    Ka = eta / ((x - wa)^2 + e2) / pi; Kb = eta / ((x - wb)^2 + e2) / pi
+    d -= sg * (Kb * psi2(Q, T, sg, Wb)[1] - Ka * psi2(Q, T, sg, Wa)[1])   # (-[K Psi]; sg = -1: w runs the other way)
+    v, d
+end
+"""(Psi, dPsi/dL) at sg e^L + i eta by the expansion in e = i eta/x: Psi + e D1 + e^2 (D2 - D1)/2 + e^3 (D3 - 3 D2 + 2 D1)/6,
+dPsi/dL = D1 + e (D2 - D1) + e^2 (D3 - 3 D2 + 2 D1)/2 (D_j = d^j Psi/dL^j; D2, D3 by central differences of the real
+table's dPsi/dL with steps 1e-3 and 1e-2, whose errors enter times e and e^2; |e| <= e^-SLTAY = 1.2e-4)"""
+function staylor(S::SQ, sg::Int, L::Float64)
+    Q = S.Q; T = tabof(Q, sg)
+    v, d = psi2(Q, T, sg, L)
+    dp = psi2(Q, T, sg, L + 1e-3)[2]; dm = psi2(Q, T, sg, L - 1e-3)[2]
+    dp2 = psi2(Q, T, sg, L + 1e-2)[2]; dm2 = psi2(Q, T, sg, L - 1e-2)[2]
+    d2 = (dp - dm) / 2e-3; d3 = (dp2 - 2d + dm2) / 1e-4
+    e = im * S.eta / (sg * exp(L)); t3 = d3 - 3d2 + 2d
+    v + e * d + e^2 / 2 * (d2 - d) + e^3 / 6 * t3, d + e * (d2 - d) + e^2 / 2 * t3
+end
+"the shifted (Psi, dPsi/dL) at sg e^L + i eta"
+sval(S::SQ, sg::Int, L::Float64) = L >= log(S.eta) + SLTAY ? staylor(S, sg, L) : spois(S, sg * exp(L))
+
+"""fill the bases bs of the shifted table T as `buildbases!` the real ones (Chebyshev at 9, 17, 33 points of a leaf, then
+its halves; a level's values over the threads), the values from `sval`"""
+function sbuild!(S::SQ, T::LTab, bs::Vector{Int})
+    isempty(bs) && return nothing
+    nt = Threads.nthreads(); sg = T.sg
+    ok(cv, cd) = maximum(abs, cv[end-2:end]) <= TTOL[] && maximum(abs, cd[end-2:end]) <= TTOLD[]
+    x33 = CC33[1]
+    pend = Tuple{Int,Float64,Float64,Int}[(j, BASES[b], BASES[b+1] - BASES[b], 0) for (j, b) in enumerate(bs)]
+    acc = [Tuple{Float64,Float64,Int,Vector{ComplexF64},Vector{ComplexF64}}[] for _ in bs]
+    nev = 0
+    while !isempty(pend)
+        n = length(pend)
+        vs = [Vector{ComplexF64}(undef, 33) for _ in 1:n]; ds = [Vector{ComplexF64}(undef, 33) for _ in 1:n]
+        cvs = Vector{Vector{ComplexF64}}(undef, n); cds = similar(cvs); ns = zeros(Int, n)
+        todo = collect(1:n)
+        for (ks, CC, sel, nn) in ((1:4:33, CC9, 1:4:33, 9), (3:4:31, CC17, 1:2:33, 17), (2:2:32, CC33, 1:33, 33))
+            isempty(todo) && break
+            tasks = [(i, k) for i in todo for k in ks]; N = length(tasks)
+            if nt == 1 || N < 2nt
+                for (i, k) in tasks; vs[i][k], ds[i][k] = sval(S, sg, pend[i][2] + pend[i][3] * (x33[k] + 1) / 2); end
+            else
+                Threads.@threads for ch in 1:nt
+                    for q in ch:nt:N
+                        i, k = tasks[q]; vs[i][k], ds[i][k] = sval(S, sg, pend[i][2] + pend[i][3] * (x33[k] + 1) / 2)
+                    end
+                end
+            end
+            nev += N
+            for i in todo
+                cvs[i] = CC[2] * vs[i][sel]; cds[i] = CC[2] * ds[i][sel]; ns[i] = nn
+            end
+            todo = [i for i in todo if !ok(cvs[i], cds[i])]
+        end
+        next = similar(pend, 0)
+        for i in 1:n
+            j, lo, w, dep = pend[i]
+            nw = round(Int, w / WF)
+            if !ok(cvs[i], cds[i]) && dep < DMAX && nw >= 2
+                h = (nw ÷ 2) * WF
+                push!(next, (j, lo, h, dep + 1)); push!(next, (j, lo + h, w - h, dep + 1))
+            else
+                push!(acc[j], (lo, w, ns[i], cvs[i], cds[i]))
+            end
+        end
+        pend = next
+    end
+    T.nev += nev
+    for (j, b) in enumerate(bs)
+        for (lo, w, n, cv, cd) in acc[j]
+            ok(cv, cd) || (T.unres = max(T.unres, maximum(abs, cv[end-2:end]), maximum(abs, cd[end-2:end])))
+            U = n == 9 ? UM9 : n == 17 ? UM17 : UM33
+            push!(T.off, length(T.V)); push!(T.mt, size(U, 1))
+            append!(T.V, U * cv); append!(T.Dv, U * cd)
+            push!(T.lo, lo); push!(T.w, w)
+            lf = length(T.lo)
+            c1 = round(Int, (lo - LG0) / WF) + 1; c2 = round(Int, (lo + w - LG0) / WF)
+            for cidx in c1:c2; T.map[cidx] = lf; end
+        end
+        T.built[b] = true
+    end
+    nothing
+end
+"make sure that [La, Lb] of the shifted table T is tabulated"
+function sensure!(S::SQ, T::LTab, La::Float64, Lb::Float64)
+    b1 = clamp(searchsortedlast(BASES, La), 1, NB); b2 = clamp(searchsortedlast(BASES, min(Lb, LTOP - 1e-9)), 1, NB)
+    sbuild!(S, T, [b for b in b1:b2 if !T.built[b]])
+end
+"the table, the rule in y and the range of L that the value at q' = q/rho needs"
+function splan(S::SQ, qp::Float64)
+    sg = qp > 0 ? -1 : 1
+    T = S.tabs[sg > 0 ? 1 : 2]
+    lq = 2 * log(abs(qp) / 2)
+    Y = lq - 2 * log(S.Y.eps) < 24 ? S.YD : S.Y
+    T, sg, lq, Y, lq - Y.ylog[end] - 1e-9, lq - 2 * log(Y.eps)
+end
+"the formula's integral in y at q' on the shifted table"
+function syint(S::SQ, qp::Float64, der::Bool)
+    T, sg, lq, Y, lo, hi = splan(S, qp)
+    sensure!(S, T, lo, hi)
+    imag(cis(-sg * pi / 4) * yraw(T, lq, sg, der, false, Y)) / pi^1.5
+end
+"""F or f (g = scdf, spdf) at q = 0, where the formula's argument vanishes but F and f are smooth (the normal component):
+Richardson on the means of the values at q = +-d and +-2d, d = 1e-3 rho min(1, rb/rho) (a thousandth of the normal
+component's scale in q/rho, at most 1e-3 there; the values at q/rho = 1e-9 were off by up to 7e-5 in f, those at
+q/rho = 1e-4 by 8e-11 with rho = 0.1)"""
+sdelta(S::SQ) = 1e-3 * S.rho * min(1.0, sqrt(1 - S.rho^2) / S.rho)
+function s0(S::SQ, g)
+    d = sdelta(S)
+    m1 = (g(S, d) + g(S, -d)) / 2; m2 = (g(S, 2d) + g(S, -2d)) / 2
+    (4m1 - m2) / 3
+end
+"""P(T <= q) for T = rho tau_{c0} + rb Z, 0 < rho < 1, by the shift of the argument"""
+function scdf(S::SQ, q::Real)
+    q = Float64(q)
+    isnan(q) && return NaN; q == -Inf && return 0.0; q == Inf && return 1.0
+    q == 0 && return s0(S, scdf)
+    0.5 - syint(S, q / S.rho, false)
+end
+"the density of T at q (as `scdf`)"
+function spdf(S::SQ, q::Real)
+    q = Float64(q)
+    isnan(q) && return NaN; isinf(q) && return 0.0
+    q == 0 && return s0(S, spdf)
+    -2 / (q / S.rho) * syint(S, q / S.rho, true) / S.rho
+end
+"fill, serially, the shifted tables that the values at qs need (after this the threads only read them)"
+function sprefill!(S::SQ, qs)
+    for q in qs
+        q = Float64(q); isfinite(q) || continue
+        for qq in (q == 0 ? (1, -1, 2, -2) .* sdelta(S) : (q,))
+            T, _, _, _, lo, hi = splan(S, qq / S.rho); sensure!(S, T, lo, hi)
+        end
+    end
+    nothing
+end
+for fs in (:scdf, :spdf)
+    @eval function $fs(S::SQ, qs::AbstractVector{<:Real})
+        n = length(qs); out = Vector{Float64}(undef, n)
+        if Threads.nthreads() > 1 && n >= NTHR[]
+            sprefill!(S, qs)
+            Threads.@threads for i in 1:n; @inbounds out[i] = $fs(S, qs[firstindex(qs)+i-1]); end
+            return out
+        end
+        for i in 1:n; @inbounds out[i] = $fs(S, qs[firstindex(qs)+i-1]); end
+        out
+    end
+end
+
 end # module
 
 # =====================================================================================================================
@@ -2836,8 +3205,12 @@ const LAWS = Dict{UInt,DFPar.PQ2}()
 const LAWORDER = UInt[]
 const LAWLOCK = ReentrantLock()
 const NLAWS = 8
+# the laws of a normal component on the shift of the argument (`DFPar.SQ`: a law of LAWS, its Poisson rules and shifted
+# tables), a few, behind the same lock
+const SLAWS = Dict{UInt,DFPar.SQ}()
+const SLAWORDER = UInt[]
 """empty the cache of laws (`empty_caches!` calls it)"""
-par_clear!() = (lock(LAWLOCK) do; empty!(LAWS); empty!(LAWORDER); end; nothing)
+par_clear!() = (lock(LAWLOCK) do; empty!(LAWS); empty!(LAWORDER); empty!(SLAWS); empty!(SLAWORDER); end; nothing)
 """the law of (D, c, c0, start, gamma0, gls, vol) from the cache, or built (call with LAWLOCK held)"""
 function par_law(D::Determ, c, c0::Float64, start::Symbol, gamma0::Float64, gls, vol)
     key = hash((dkey(D), D.detrend, c isa Real ? Float64(c) : Float64.(c), c0, start, start == :fixed ? gamma0 : 0.0,
@@ -2852,8 +3225,54 @@ function par_law(D::Determ, c, c0::Float64, start::Symbol, gamma0::Float64, gls,
     end
     Q
 end
+"""the law of rho tau_{c0} + rb Z (0 < rho < 1) on the shift of the argument from the cache, or built from the law of
+tau_{c0} (`par_law`; call with LAWLOCK held)"""
+function par_slaw(D::Determ, c::Float64, c0::Float64, start::Symbol, gamma0::Float64, rho::Float64)
+    key = hash((dkey(D), D.detrend, c, c0, start, start == :fixed ? gamma0 : 0.0, rho))
+    S = get(SLAWS, key, nothing)
+    if S === nothing
+        S = DFPar.sq(par_law(D, c, c0, start, gamma0, nothing, nothing), rho)
+        length(SLAWORDER) >= NLAWS && delete!(SLAWS, popfirst!(SLAWORDER))
+        SLAWS[key] = S; push!(SLAWORDER, key)
+    else
+        i = findfirst(==(key), SLAWORDER); deleteat!(SLAWORDER, i); push!(SLAWORDER, key)
+    end
+    S
+end
+"""the range of the shift of the argument: the formula's (c from CMIN_PAR to PAR_CMAX, to PAR_CMAX_FIXED with a fixed start,
+c <= -1e-4 with a stationary start; `par_args`)"""
+shift_covers(c::Float64, fixed::Bool, stat::Bool = false) = CMIN_PAR <= c <= (fixed ? PAR_CMAX_FIXED : PAR_CMAX) && !(stat && c > -1e-4)
+"""
+    shift_both(D, x, c, rho, c0, start, gamma0) -> (F, f)
+
+P(T <= x) and the density of T = rho tau_{c0} + sqrt(1 - rho^2) Z, 0 < rho < 1, at the points x by the shift of the
+argument: the formula along parabolas at x/rho with the parabolic transform of tau_{c0} on the line Im om = (1 - rho^2)/
+(2 rho^2), which is the Poisson average of the law's real-axis table (`DFPar.SQ`; the law and its tables cached).  A first
+value costs the law's real tables on both sides and the shifted tables (5 to 40 ms on one thread for the designs DK, DU,
+DT), a further one about ten microseconds.  Where a real table is not resolved (`DFPar.unresolved`, a guard of the t-ratio's
+own functions) the normal average on the old engines (`mixture_both`) instead, with a warning.
+"""
+function shift_both(D::Determ, x::Vector{Float64}, c::Float64, rho::Float64, c0::Float64, start::Symbol, gamma0::Float64)
+    shift_vals(D, x, c, rho, c0, start, gamma0, 1), shift_vals(D, x, c, rho, c0, start, gamma0, 2)
+end
+"""the values of `shift_both` of one kind only (which = 1: F, 2: f), for `cov_eval`: F and f are separate integrals on the
+shift of the argument"""
+function shift_vals(D::Determ, x::Vector{Float64}, c::Float64, rho::Float64, c0::Float64, start::Symbol, gamma0::Float64, which::Int)
+    S = lock(() -> par_slaw(D, c, c0, start, gamma0, rho), LAWLOCK)::DFPar.SQ
+    if !S.ok
+        @warn("a normal component, $(D.name), c = $c" * (c0 != 0 ? ", c0 = $c0" : "") * (start == :zero ? "" : ", start = :$start") *
+              (start == :fixed ? ", gamma0 = $gamma0" : "") * ", rho = $rho: the formula along parabolas leaves the table of the " *
+              "t-ratio unresolved here, and the values are taken from the normal average on the old engines", maxlog = 1,
+              _id = hash((D.name, c, c0, start, gamma0, rho)))
+        return mixture_both(D, x, c, rho, c0, start, gamma0)[which]
+    end
+    lock(LAWLOCK) do
+        which == 1 ? DFPar.scdf(S, x) : DFPar.spdf(S, x)
+    end::Vector{Float64}
+end
 """dist_cdf (which = 1) and dist_pdf (2): the formula's values at xs, and with verified = true the check (`par_verify`);
-rho != 1 the old general engine (`dist_cdf_old`, `dist_pdf_old`, with all its keywords)"""
+rho != 1 through the old functions (`dist_cdf_old`, `dist_pdf_old`, with all their keywords), whose normal component is
+computed by the shift of the argument by default (`cov_method`, `shift_both`)"""
 function par_dist(fn::String, which::Int, D::Determ, xs::AbstractVector, c; c0::Real = 0.0, start::Symbol = :zero, gamma0::Real = 0.0,
                   gls = nothing, vol = nothing, rho::Real = 1.0, verified::Bool = false, vtol::Real = 1e-9, kw...)
     rho != 1 && return (which == 1 ? dist_cdf_old : dist_pdf_old)(D, xs, c; c0, start, gamma0, gls, vol, rho, verified, vtol, kw...)

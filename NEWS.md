@@ -45,13 +45,39 @@
 - **`verified = true`** is a second evaluation by the old checked engines (the classical engine for a case string, the
   general engine otherwise) with a warning where the two differ by more than `vtol = 1e-9`; it raises where those
   engines refuse the case.
-- **What still comes from the old engines:** a normal component (`rho != 1`), the other functions (`ltratio_mom`,
-  `coef_*`, `ltratio_lincdf`, `power_envelope`, `ltratio_region`, `adfmax_*`, `pt_*`), and the few laws whose table is
-  not resolved (found only within 1e-7 of zero for a fixed start with c0 = 0 and |c gamma0| >= 750), with a
+- **What still comes from the old engines:** a normal component with `method = :lines` or `:mixture`, `verified = true`,
+  `rho = -1` or c outside the formula's range (see below), the other functions (`ltratio_mom`, `coef_*`,
+  `ltratio_lincdf`, `power_envelope`, `ltratio_region` except the parabola, `adfmax_*`, `pt_*`), and the few laws whose
+  table is not resolved (found only within 1e-7 of zero for a fixed start with c0 = 0 and |c gamma0| >= 750), with a
   warning that names the case. The old functions remain as `DFLimit.DFDet.dist_cdf_old`, `dist_pdf_old`,
   `dist_quantile_old` and `DFLimit.DFExact.ltratio_dist_old`, `ltratio_icdf_old`.
 - Built laws are cached (eight of them; `DFLimit.DFDet.empty_caches!()`), and a vector of arguments goes over the
   threads.
+
+### A normal component on the formula along parabolas (December 6, 2026)
+
+- **The shift of the argument.** `dist_cdf`, `dist_pdf`, `dist_quantile` and the t-ratio functions of DFLimit with
+  `rho != 1`, the law of rho tau_{c0} + sqrt(1 - rho^2) Z (the covariate-augmented t-ratio, the predictive regression),
+  compute by default (`method = :auto`, or `:shift` by name) by the formula along parabolas: the parabolic transform of
+  rho tau_{c0} + sqrt(1 - rho^2) Z is that of tau_{c0} at (omega + i (1 - rho^2)/2)/rho^2, up to a real constant, so that
+  the value at x is the t-ratio's formula at x/rho with the transform on the horizontal line Im omega = (1 - rho^2)/
+  (2 rho^2); on that line the transform is the Poisson average of its values on the real axis, which the law of tau_{c0}
+  tabulates already (`src/DFPar.jl`, `DFDet.shift_both`). A first value costs the law's tables on both sides and the
+  shifted tables, 8 to 47 ms on one thread for the designs DK, DU, DT, and a further value about eight microseconds,
+  against 58 to 480 ms a value for the inversion on two lines (4 s at rho = 0.999) and 0.5 to 11 ms a further value for
+  the normal average on the cached law. F and f agree with the inversion on two lines to 2e-12 and 1e-10 on 149 laws (the
+  98 of the earlier comparison, rho from 0.05 to 0.999 of both signs, c0 from -121 to 3990, the stationary start) and
+  with the normal average where only it applies (c up to 10, fixed starts up to c = 3) to 4e-10
+  (`dev/companion/s8_src_check.jl`). It covers every rho, c0 and start, c from -550 to 12 and to 4 with a fixed start: above
+  the unit root and with a fixed start, where the lines do not apply, it replaces the normal average on the old engines
+  (1 to 11 s a value).
+- `method = :lines` and `method = :mixture` (the normal average on the old engines) remain by name; `verified = true` and
+  c outside the formula's range take the rule of before (the lines for 0.1 <= rho^2 <= 0.99 with a zero or stationary
+  start at c <= 0, the mixture otherwise). rho = -1 is still the reflection on the old engines.
+- **The parabola region.** `region_prob` with the boundary type "parabola" (x sqrt(v) + c0 v, the t-ratio), and through it
+  `ltratio_region` where the rule takes the general engine, computes by the formula along parabolas (`dist_cdf`, whose
+  keywords it then takes) instead of the old engines: 7 to 13 ms for a first value and about ten microseconds for a
+  further one, against 7 to 34 ms each, the values 7e-13 apart.
 
 ### Regimes at a cost linear in their number
 

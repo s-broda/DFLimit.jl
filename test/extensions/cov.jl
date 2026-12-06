@@ -1,7 +1,7 @@
 # A normal component (src/DFDet_cov.jl): T = rho tau_{c0} + sqrt(1 - rho^2) Z, the limit of the covariate-augmented
 # t-ratio (Hansen 1995) and of the t-ratio of the slope in a predictive regression.  The limiting cases rho = 1 (the
-# t-ratio itself), rho = -1, rho = 0 and the reflection for a negative rho; the inversion on two lines against the
-# normal average; the reference values of the prototype (df-deterministics, extensions/covariates, CHECKS.md and
+# t-ratio itself), rho = -1, rho = 0 and the reflection for a negative rho; the shift of the argument (the default)
+# against the inversion on two lines and the normal average; the inversion on two lines against the normal average; the reference values of the prototype (df-deterministics, extensions/covariates, CHECKS.md and
 # table.txt: critical values at five decimals, powers at four) and of the companion paper's section on the predictive
 # regression (its table of sizes at four decimals and its worked example, from the normal average of the classical
 # engine's distribution function); the incomplete Gaussian integrals; argument errors and type stability.
@@ -75,10 +75,51 @@ Phi(x) = DD.normcdf_(x)
             @test maximum(abs, Fl .- Fm) < 1e-9
             @test maximum(abs, fl .- fm) < 1e-9
         end
-        # the public functions take the two routes
+        # the public functions take the routes: the shift of the argument by default, the others by name
         @test DFLimit.DFDet.dist_cdf_old(trend(0), xs; rho = sqrt(0.6), method = :lines) == DD.cov_both(trend(0), xs, 0.0, sqrt(0.6), 0.0, :zero, 0.0, :lines)[1]
-        @test dist_pdf(trend(0), xs; rho = sqrt(0.6)) == DD.cov_both(trend(0), xs, 0.0, sqrt(0.6), 0.0, :zero, 0.0, :lines)[2]
-        @test dist_cdf(trend(0), xs; rho = sqrt(0.995)) == DD.cov_both(trend(0), xs, 0.0, sqrt(0.995), 0.0, :zero, 0.0, :mixture)[1]
+        @test DFLimit.DFDet.dist_cdf_old(trend(0), xs; rho = sqrt(0.6), method = :mixture) == DD.cov_both(trend(0), xs, 0.0, sqrt(0.6), 0.0, :zero, 0.0, :mixture)[1]
+        @test dist_pdf(trend(0), xs; rho = sqrt(0.6)) == DD.cov_both(trend(0), xs, 0.0, sqrt(0.6), 0.0, :zero, 0.0, :shift)[2]
+        @test dist_cdf(trend(0), xs; rho = sqrt(0.995)) == DD.cov_both(trend(0), xs, 0.0, sqrt(0.995), 0.0, :zero, 0.0, :shift)[1]
+        @test dist_cdf(trend(0), xs; rho = sqrt(0.6), method = :shift) == dist_cdf(trend(0), xs; rho = sqrt(0.6))
+        @test DD.cov_method("f", :auto, 0.7, -5.0, false) === :shift && DD.cov_method("f", :auto, 0.7, -5.0, false, true) === :lines   # (verified = true: the rule of before)
+        @test DD.cov_method("f", :auto, 0.7, 13.0, false) === :mixture && DD.cov_method("f", :auto, 0.7, 4.5, true) === :mixture       # (beyond the formula's range)
+    end
+    @testset "the shift of the argument" begin
+        # (the formula along parabolas at x/rho with the transform on the line Im om = (1 - rho^2)/(2 rho^2), the Poisson
+        # average of the real axis: against the lines, F and f, both sides, x = 0, c0 on either side of zero, a break, the
+        # stationary start, |rho| near 0 and 1; dev/companion/s8_src_check.jl has 149 laws: F within 2e-12, f within 1e-10)
+        xz = [-4.0, -2.0, -0.7, -1e-3, 0.0, 1e-3, 0.6, 2.5]
+        for (D, c, rho, c0, st) in ((trend(-1), 0.0, 0.3, 0.0, :zero), (trend(0), -10.0, 0.7, cadf_c0(-10.0, 0.7), :zero),
+                                    (trend(1), -5.0, -0.5, predictive_c0(-5.0, -0.5, 2.0), :zero), (trend(0), -10.0, 0.99, predictive_c0(-10.0, 0.99), :zero),
+                                    (perron(:A, 0.4), -5.0, 0.6, -3.0, :zero), (trend(1), -5.0, 0.6, cadf_c0(-5.0, 0.6), :stationary),
+                                    (trend(-1), -10.0, 0.1, 990.0, :zero))
+            Fs, fs = DD.cov_both(D, xz, c, abs(rho), c0, st, 0.0, :shift)
+            Fl, fl = DD.cov_both(D, xz, c, abs(rho), c0, st, 0.0, :lines)
+            @test maximum(abs, Fs .- Fl) < 1e-10
+            @test maximum(abs, fs .- fl) < 1e-9
+        end
+        # above the unit root and a fixed start, where only the normal average applies besides
+        for (D, c, rho, c0, st, g0) in ((trend(0), 2.0, 0.6, 1.0, :zero, 0.0), (trend(1), 8.0, 0.3, -3.0, :zero, 0.0),
+                                        (trend(0), -10.0, 0.5, -12.0, :fixed, 1.0), (trend(1), 3.0, 0.8, -2.0, :fixed, 0.5))
+            Fs, fs = DD.cov_both(D, xz, c, rho, c0, st, g0, :shift)
+            Fm, fm = DD.cov_both(D, xz, c, rho, c0, st, g0, :mixture)
+            @test maximum(abs, Fs .- Fm) < 1e-9
+            @test maximum(abs, fs .- fm) < 1e-8
+        end
+        # rho = 0.999 and 0.01 (the normal law nearly) by the shift
+        @test maximum(abs, DD.cov_both(trend(0), xz, 0.0, 0.999, 0.0, :zero, 0.0, :shift)[1] .- DD.cov_both(trend(0), xz, 0.0, 0.999, 0.0, :zero, 0.0, :mixture)[1]) < 1e-9
+        @test maximum(abs, dist_cdf(trend(0), xz, 0.0; rho = 0.01) .- dist_cdf(trend(0), xz, 0.0; rho = 0.01, method = :mixture)) < 1e-9
+        # a further value from the cached law; the quantile; the vector and the threads
+        D = trend(1); rho = 0.7; c0 = cadf_c0(-10.0, rho)
+        F1 = dist_cdf(D, [-2.0], -10.0; rho, c0)[1]
+        @test dist_cdf(D, [-2.0], -10.0; rho, c0)[1] == F1
+        g = collect(range(-5.0, 2.0; length = 40))
+        @test dist_cdf(D, g, -10.0; rho, c0) == [dist_cdf(D, [x], -10.0; rho, c0)[1] for x in g]
+        q = dist_quantile(D, 0.05, -10.0; rho, c0)
+        @test abs(dist_cdf(D, [q], -10.0; rho, c0)[1] - 0.05) < 1e-10
+        @test abs(q - dist_quantile(D, 0.05, -10.0; rho, c0, method = :lines)) < 1e-8
+        @test occursin("method = :shift", errmsg(() -> dist_cdf(trend(0), [-2.0], 13.0; rho = 0.5, method = :shift)))
+        @test occursin("method = :shift", errmsg(() -> dist_cdf(trend(0), [-2.0], 4.5; rho = 0.5, start = :fixed, gamma0 = 1.0, method = :shift)))
     end
     @testset "the prototype's table: critical values (five decimals) and the power of the 5% tests (four)" begin
         for (D, rho2, ref, pw) in ((trend(-1), 0.3, [-2.51794, -1.85487, -1.50044], (0.8514, 0.9925)), (trend(0), 0.5, [-3.20628, -2.58675, -2.25758], (0.3683, 0.7996)),
@@ -127,7 +168,7 @@ Phi(x) = DD.normcdf_(x)
         @test abs(dist_cdf(trend(0), [-2.0], -5.0; rho, start = :fixed, gamma0 = 1e-6)[1] - dist_cdf(trend(0), [-2.0], -5.0; rho)[1]) < 1e-9
         @test maximum(abs, dist_cdf(trend(1), [-3.0, -1.0], -5.0; rho, verified = true) .- dist_cdf(trend(1), [-3.0, -1.0], -5.0; rho)) < 1e-9
         @test dist_cdf(trend(0), [-Inf, Inf], -5.0; rho) == [0.0, 1.0] && isnan(dist_cdf(trend(0), [NaN], -5.0; rho)[1])
-        # small rho: close to the standard normal law, by the normal average (rho^2 < 0.1)
+        # small rho: close to the standard normal law
         @test maximum(abs, dist_cdf(trend(0), [-1.0, 0.0, 1.0]; rho = 0.01) .- Phi.([-1.0, 0.0, 1.0])) < 0.01
     end
     @testset "argument errors" begin
@@ -136,7 +177,7 @@ Phi(x) = DD.normcdf_(x)
         @test occursin("rho must lie in [-1, 1]", errmsg(() -> dist_cdf(trend(0), x, -5.0; rho = NaN)))
         @test occursin("GLS detrending", errmsg(() -> dist_cdf(trend(1), x, -5.0; rho = 0.5, gls = -13.5)))
         @test occursin("detrend_first", errmsg(() -> dist_cdf(detrend_first(trend(1)), x, -5.0; rho = 0.5)))
-        @test occursin("method must be :auto, :lines", errmsg(() -> DFLimit.DFDet.dist_cdf_old(trend(0), x, -5.0; rho = 0.5, method = :paths)))
+        @test occursin("method must be :auto, :shift", errmsg(() -> DFLimit.DFDet.dist_cdf_old(trend(0), x, -5.0; rho = 0.5, method = :paths)))
         @test occursin("needs a zero or a stationary start", errmsg(() -> DFLimit.DFDet.dist_cdf_old(trend(0), x, -5.0; rho = 0.5, start = :fixed, gamma0 = 1.0, method = :lines)))
         @test occursin("below and at the unit root", errmsg(() -> DFLimit.DFDet.dist_cdf_old(trend(0), x, 2.0; rho = 0.5, method = :lines)))
         @test occursin("do not apply", errmsg(() -> dist_cdf(trend(0), x, -5.0; rho = 0.5, n = 32)))
@@ -150,5 +191,6 @@ Phi(x) = DD.normcdf_(x)
         @inferred dist_cdf(trend(0), [-2.0], 0.0; rho = 0.7)
         @inferred DFLimit.DFDet.dist_pdf_old(trend(0), [-2.0], 0.0; rho = 0.7, method = :mixture)
         @inferred dist_quantile(trend(0), 0.05, 0.0; rho = 0.7)
+        @inferred DD.shift_both(trend(0), [-2.0, 0.0, 1.0], 0.0, 0.7, 0.0, :zero, 0.0)
     end
 end

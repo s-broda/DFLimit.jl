@@ -90,9 +90,11 @@ The last eight laws are kept in a cache, so that a loop of scalar calls does not
 (`DFLimit.DFDet.empty_caches!()` clears it), and a vector of arguments is spread over the threads. The quantiles are
 found by a safeguarded Newton search from `x0 = -1.5` to `tol = 1e-11`.
 
-Values come from the old engines in three situations only. A normal component (`rho != 1`) and the other functions of
-the package (`ltratio_mom`, `coef_cdf` and its companions, `ltratio_lincdf`, `power_envelope`, `ltratio_region`, the
-ADFmax functions, the point-optimal statistic) are computed as before. `verified = true` adds a second evaluation by
+Values come from the old engines in three situations only. The other functions of the package (`ltratio_mom`,
+`coef_cdf` and its companions, `ltratio_lincdf`, `power_envelope`, `ltratio_region` except the parabola, which is the
+t-ratio, the ADFmax functions, the point-optimal statistic) are computed as before; a normal component (`rho != 1`) is
+computed by the same formula with the shift of the argument (below), and by the old engines only with `method = :lines`
+or `:mixture`, `verified = true`, `rho = -1`, or c outside the formula's range. `verified = true` adds a second evaluation by
 the old checked engines, the classical engine for a case string and the general engine otherwise, and compares. And
 where the table of a law is not resolved, the value is handed to those engines with a warning that names the case: in
 a sweep of 2,253 laws over the package's range (every kind of design, the three starts, c from -550 to 12, c0 up to
@@ -106,8 +108,8 @@ the cases.
 > **The t-ratio's distribution no longer uses this.** `ltratio_cdf`, `ltratio_pdf`, `ltratio_icdf`, `dist_cdf`, `dist_pdf` and
 > `dist_quantile` compute by one method, the form along parabolas (README, "One method for the t-ratio's distribution");
 > they take no `method` or `engine`. What follows describes the two engines of versions up to 0.5.0, which now serve
-> the other functions, a normal component (`rho != 1`), `verified = true` and the few cases that the form along
-> parabolas hands on.
+> the other functions, a normal component with `method = :lines` or `:mixture`, `verified = true` and the few cases
+> that the form along parabolas hands on.
 
 The package holds two engines. The classical engine, `DFLimit.DFExact` (`src/DFExact.jl`), is that of the companion
 paper: the line and conditional integral representations for the three classical cases and case DG, and for a fixed
@@ -176,8 +178,8 @@ t-ratio, MZ_alpha (`mza_cdf(D, ys, c; gls)`, `mza_quantile`) and MSB (`msb_cdf(D
 > **The t-ratio's distribution no longer uses this.** `ltratio_cdf`, `ltratio_pdf`, `ltratio_icdf`, `dist_cdf`, `dist_pdf` and
 > `dist_quantile` compute by one method, the form along parabolas (README, "One method for the t-ratio's distribution");
 > they take no `method` or `engine`. What follows describes the two engines of versions up to 0.5.0, which now serve
-> the other functions, a normal component (`rho != 1`), `verified = true` and the few cases that the form along
-> parabolas hands on.
+> the other functions, a normal component with `method = :lines` or `:mixture`, `verified = true` and the few cases
+> that the form along parabolas hands on.
 
 `dev/engine_table.jl` (`dev/engine_table.txt`) times both engines in each cell (4 threads, the warm time of one call,
 the minimum of 7 timed calls after a warm-up, of 3 from 1 s on; F and f at x = mean + (-2, -1, 0, 1, 2) sd for the t-ratio) and compares their values; where
@@ -301,8 +303,8 @@ tiny x.
 > **The t-ratio's distribution no longer uses this.** `ltratio_cdf`, `ltratio_pdf`, `ltratio_icdf`, `dist_cdf`, `dist_pdf` and
 > `dist_quantile` compute by one method, the form along parabolas (README, "One method for the t-ratio's distribution");
 > they take no `method` or `engine`. What follows describes the two engines of versions up to 0.5.0, which now serve
-> the other functions, a normal component (`rho != 1`), `verified = true` and the few cases that the form along
-> parabolas hands on.
+> the other functions, a normal component with `method = :lines` or `:mixture`, `verified = true` and the few cases
+> that the form along parabolas hands on.
 
 One evaluation of the general engine's inversion on paths (`dist_cdf`, `dist_pdf`, `dist_quantile` and, through them,
 the classical functions where the rule `autoengine` takes the general engine) takes a thinner rule than before November
@@ -452,9 +454,18 @@ with a diagonal tilt at the regime boundaries, so the outer contour, the inner i
 From six regimes on (`DFDet.STEP_MIN`) the same transform is computed by two sweeps over the regimes, with the design's
 own functionals only (`DFDet.StepModel`): its cost is linear in the number of regimes, so that a path with one regime per
 observation, as `variance_profile` builds it from a series, is practical (a first value at 681 regimes in 0.4 to 0.8 s,
-further values in milliseconds); the two computations agree to 1e-11 or better. With rho the default computation is the inversion on two lines with the normal component in the kernel
-(`method = :lines`), the normal average of the t-ratio's distribution function (`method = :mixture`) near |rho| = 1, with a
-fixed start and above the unit root; rho = 1 is the t-ratio itself, a negative rho its reflection. The extensions take the
+further values in milliseconds); the two computations agree to 1e-11 or better. With rho the default computation
+(`method = :auto`, or `:shift`) is the formula along parabolas with the shift of the argument: the parabolic transform of
+rho tau_{c0} + sqrt(1 - rho^2) Z is that of tau_{c0} at (omega + i (1 - rho^2)/2)/rho^2, up to a real constant, so the value
+at x is the t-ratio's formula at x/rho with the transform on the line Im omega = (1 - rho^2)/(2 rho^2), and on that line the
+transform is the Poisson average of its values on the real axis, which the law of tau_{c0} tabulates already. A first value
+costs the law's tables, 8 to 47 ms on one thread for the designs DK, DU, DT (every rho, c0 and start, above the unit root
+included), and a further value about eight microseconds; F and f agree with the inversion on two lines to 2e-12 and 1e-10
+on 149 laws (`dev/companion/s8_src_check.jl`). The inversion on two lines with the normal component in the kernel
+(`method = :lines`, 58 to 480 ms a value, 4 s at rho = 0.999) and the normal average of the t-ratio's distribution
+function on the old engines (`method = :mixture`) remain; `verified = true` and c outside the formula's range (above 12,
+above 4 with a fixed start) take them by the rule of before. rho = 1 is the t-ratio itself, a negative rho its
+reflection. The extensions take the
 general engine whatever the rule `autoengine` (`engine = :classical` refuses them), except `rho = -1` for a classical
 case, which is the t-ratio at -x by the rule; inside the general engine the normal average's distribution function takes
 the engine's `method = :auto` (the line integral at c0 = 0 where it covers the design, the paths at c0 != 0, the line
@@ -473,7 +484,7 @@ julia> ltratio_cdf(-2.8615688636519616, "DU"; vol = volpath([0.1], [1.0, 3.0])) 
 0.02278491904449314
 
 julia> ltratio_icdf(0.05, "DU"; rho = sqrt(0.5))     # the 5% value of Hansen's covariate-augmented test, rho^2 = 0.5
--2.5867469344813205
+-2.586746934481624
 
 julia> hegy_t3_quantile(trend(0), 0.05)              # the 5% value of the first seasonal t-ratio with seasonal dummies
 -3.3442470388202103

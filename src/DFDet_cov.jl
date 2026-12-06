@@ -11,8 +11,14 @@
 #   the predictive regression y_t = mu + beta x_{t-1} + u_t, x_t = phi x_{t-1} + v_t (the companion paper's section on
 #     it): rho the correlation of the innovations, beta = b sigma_u/(sigma_v n), c0 = c - b/rho (`predictive_c0`).
 #
-# Two computations (method = :lines and :mixture):
+# Three computations (method = :shift, :lines and :mixture):
 #
+#   the shift of the argument (the default): the pair (rho (U - c0 V) + rb Z sqrt(V), V) has the characteristic function
+#     M(i rho u, i (w - rho c0 u) - rb^2 u^2/2), so that the parabolic transform of T is that of tau_{c0} at the argument
+#     (om + i rb^2/2)/rho^2, up to a real constant: P(T <= x) is the formula along parabolas at x/rho with the transform on
+#     the line Im om = (1 - rho^2)/(2 rho^2), and on that line the transform is the Poisson average of its values on the
+#     real axis, which the law of tau_{c0} tabulates (`shift_both`, `DFPar.SQ`); a further value costs about ten
+#     microseconds, as for the t-ratio itself;
 #   the inversion on two lines with the normal component in the kernel: the double inversion of the moment generating
 #     function M(s,t) of (U, V), as the engine has it, against the kernels of the lead paper at changed arguments,
 #         P(T > x) = (2 pi i)^{-2} int int M(s,t) (2/s) E_1(x s/rho, p) dt ds,      (sigma > 0)
@@ -303,29 +309,39 @@ function tau_bulk(c::Float64, c0::Float64, start::Symbol, gamma0::Real)
 end
 
 # ---------- the user-level computation with rho ----------
-const COV_METHOD_MSG = "with rho != 1 the method must be :auto, :lines (the inversion on two lines with the normal component in the kernel) or :mixture (the normal average of the t-ratio's distribution function)"
+const COV_METHOD_MSG = "with rho != 1 the method must be :auto, :shift (the formula along parabolas with the shift of the argument), :lines (the inversion on two lines with the normal component in the kernel) or :mixture (the normal average of the t-ratio's distribution function on the old engines)"
 """the checks of the arguments with rho (the covariate-augmented t-ratio and the predictive regression)"""
 function cov_args(fn::String, D::Determ, start::Symbol, gls, rho::Float64, method::Symbol)
     (isfinite(rho) && -1 <= rho <= 1) || throw(ArgumentError("$fn: rho must lie in [-1, 1]"))
-    method in (:auto, :lines, :mixture) || throw(ArgumentError("$fn: " * COV_METHOD_MSG))
+    method in (:auto, :shift, :lines, :mixture) || throw(ArgumentError("$fn: " * COV_METHOD_MSG))
     gls === nothing || throw(ArgumentError("$fn: rho != 1 (a normal component: the covariate-augmented t-ratio, the predictive regression) is implemented for least squares detrending; GLS detrending (gls) is not supported with it"))
     D.detrend == :onestep || throw(ArgumentError("$fn: rho != 1 is implemented for the one-step regression; the statistic that detrends first (detrend_first) is not supported with it"))
     nothing
 end
-"""the computation of method = :auto: the lines for 0.1 <= rho^2 <= 0.99 with a zero or stationary start at c <= 0, the
-mixture otherwise (near |rho| = 1 the kernel of the lines oscillates, its phase reaching x^2/(2 (1 - rho^2)), and the
-mixture is the cheaper; the lines do not cover a fixed start or the vertical line above the unit root)"""
-function cov_method(fn::String, method::Symbol, rho::Float64, c::Float64, fixed::Bool)
+"""the computation of method = :auto: the shift of the argument (`shift_both`) wherever the formula along parabolas covers
+the law (c from -550 to 12, to 4 with a fixed start, to -1e-4 with a stationary one; `shift_covers`), for every rho, c0 and
+start; outside that range, and
+with verified = true, the rule of before (the lines for 0.1 <= rho^2 <= 0.99 with a zero or stationary start at c <= 0,
+the mixture otherwise: near |rho| = 1 the kernel of the lines oscillates, its phase reaching x^2/(2 (1 - rho^2)), and
+the lines do not cover a fixed start or the vertical line above the unit root)"""
+function cov_method(fn::String, method::Symbol, rho::Float64, c::Float64, fixed::Bool, verified::Bool = false, stat::Bool = false)
     if method === :lines
         fixed && throw(ArgumentError("$fn: method = :lines (the inversion on two lines) needs a zero or a stationary start; method = :mixture covers a fixed start"))
         c > 0 && throw(ArgumentError("$fn: method = :lines (the inversion on two lines) is implemented below and at the unit root (c <= 0); method = :mixture covers c > 0"))
         return :lines
     end
     method === :mixture && return :mixture
+    if method === :shift
+        shift_covers(c, fixed, stat) || throw(ArgumentError("$fn: method = :shift (the formula along parabolas with the shift of the argument) covers c from $(CMIN_PAR) to $(PAR_CMAX)" *
+                                                      ", to $(PAR_CMAX_FIXED) with a fixed start (gamma0 != 0) and to -1e-4 with a stationary start; method = :mixture covers c = $c"))
+        return :shift
+    end
+    !verified && shift_covers(c, fixed, stat) && return :shift
     (fixed || c > 0 || !(0.1 <= rho^2 <= 0.99)) ? :mixture : :lines
 end
 """F and f of T = rho tau_{c0} + rb Z, 0 < rho < 1, at the finite points x by the method m"""
 function cov_both(D::Determ, x::Vector{Float64}, c::Float64, rho::Float64, c0::Float64, start::Symbol, gamma0::Float64, m::Symbol; verified::Bool = false, h = nothing)
+    m === :shift && return shift_both(D, x, c, rho, c0, start, gamma0)
     if m === :lines
         CP = cpath_cached(startmodel(D, c, start, gamma0), c)
         F, f, _ = lines_both(CP, x, rho, c0)
@@ -370,8 +386,9 @@ function cov_eval(fn::String, D::Determ, xs::AbstractVector, c::Float64, which::
         return which == 1 ? [isnan(y) ? NaN : 1 - y for y in v] : v
     end
     fixed = start == :fixed && gamma0 != 0
-    m = cov_method(fn, method, rho, c, fixed)
+    m = cov_method(fn, method, rho, c, fixed, verified, start == :stationary)
     nonfinite(x, which == 1) do xf
+        (m === :shift && !verified) && return shift_vals(D, xf, c, rho, c0, start, Float64(gamma0), which)   # (F or f alone)
         F, f = verified ? cov_verified(D, xf, c, rho, c0, start, Float64(gamma0), m, vtol) : cov_both(D, xf, c, rho, c0, start, Float64(gamma0), m)
         which == 1 ? F : f
     end
@@ -393,7 +410,7 @@ function cov_quantile_(D::Determ, p::Real, c::Float64, start::Symbol, gamma0::Re
         rho == -1 && return -dist_quantile_old(D, 1 - p, c; x0 = -x0, tol, c0, start, gamma0)
         return -cov_quantile_(D, 1 - p, c, start, gamma0, gls, -rho; x0 = -x0, tol, method, c0)
     end
-    m = cov_method(fn, method, rho, c, start == :fixed && gamma0 != 0)
+    m = cov_method(fn, method, rho, c, start == :fixed && gamma0 != 0, false, start == :stationary)
     FF(y) = ((F, f) = cov_both(D, [Float64(y)], c, rho, c0, start, Float64(gamma0), m); (F[1], f[1]))
     x = Float64(x0)
     for _ in 1:30

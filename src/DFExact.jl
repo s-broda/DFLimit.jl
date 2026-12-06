@@ -2601,7 +2601,9 @@ g0 != 0, for c <= 4 (beyond, the table of the formula is not resolved for g0 of 
 a second time by this engine's checked evaluation (verified = true, the conditional and contour integrals with their
 agreement rules), a warning where the two differ by more than vtol, the formula's value returned; an ArgumentError where
 this engine refuses the case.  The keywords method and engine were removed.  vol (a volatility path, and c a vector of
-one value per regime) as in `dist_cdf`; rho != 1 (a normal component) is computed as before, by the general engine.
+one value per regime) as in `dist_cdf`; rho != 1 (a normal component) by the general engine's functions, which take
+the formula along parabolas with the shift of the argument by default (`DFDet.shift_both`; method = :lines and :mixture
+the computations of before); rho = -1 the reflection, on the old engines.
 
     ltratio_cdf(-2.86, "DU")                        # P[tau_mu <= -2.86] at the unit root
     ltratio_cdf(-1.94087, "DK", -5)                 # power of the 5% test of tau at c = -5

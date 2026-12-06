@@ -3,8 +3,8 @@
 > **The t-ratio's distribution no longer uses this.** `ltratio_cdf`, `ltratio_pdf`, `ltratio_icdf`, `dist_cdf`, `dist_pdf` and
 > `dist_quantile` compute by one method, the form along parabolas (README, "One method for the t-ratio's distribution");
 > they take no `method` or `engine`. What follows describes the two engines of versions up to 0.5.0, which now serve
-> the other functions, a normal component (`rho != 1`), `verified = true` and the few cases that the form along
-> parabolas hands on.
+> the other functions, a normal component with `method = :lines` or `:mixture`, `verified = true` and the few cases
+> that the form along parabolas hands on.
 
 The package holds two engines. The classical engine, `DFLimit.DFExact` (`src/DFExact.jl`), is that of the companion
 paper: the line and conditional integral representations for the three classical cases and case DG, and for a fixed

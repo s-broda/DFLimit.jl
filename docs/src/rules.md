@@ -3,8 +3,8 @@
 > **The t-ratio's distribution no longer uses this.** `ltratio_cdf`, `ltratio_pdf`, `ltratio_icdf`, `dist_cdf`, `dist_pdf` and
 > `dist_quantile` compute by one method, the form along parabolas (README, "One method for the t-ratio's distribution");
 > they take no `method` or `engine`. What follows describes the two engines of versions up to 0.5.0, which now serve
-> the other functions, a normal component (`rho != 1`), `verified = true` and the few cases that the form along
-> parabolas hands on.
+> the other functions, a normal component with `method = :lines` or `:mixture`, `verified = true` and the few cases
+> that the form along parabolas hands on.
 
 One evaluation of the general engine's inversion on paths (`dist_cdf`, `dist_pdf`, `dist_quantile` and, through them,
 the classical functions where the rule `autoengine` takes the general engine) takes a thinner rule than before November

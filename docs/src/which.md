@@ -3,8 +3,8 @@
 > **The t-ratio's distribution no longer uses this.** `ltratio_cdf`, `ltratio_pdf`, `ltratio_icdf`, `dist_cdf`, `dist_pdf` and
 > `dist_quantile` compute by one method, the form along parabolas (README, "One method for the t-ratio's distribution");
 > they take no `method` or `engine`. What follows describes the two engines of versions up to 0.5.0, which now serve
-> the other functions, a normal component (`rho != 1`), `verified = true` and the few cases that the form along
-> parabolas hands on.
+> the other functions, a normal component with `method = :lines` or `:mixture`, `verified = true` and the few cases
+> that the form along parabolas hands on.
 
 `dev/engine_table.jl` (`dev/engine_table.txt`) times both engines in each cell (4 threads, the warm time of one call,
 the minimum of 7 timed calls after a warm-up, of 3 from 1 s on; F and f at x = mean + (-2, -1, 0, 1, 2) sd for the t-ratio) and compares their values; where
