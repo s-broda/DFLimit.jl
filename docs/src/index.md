@@ -6,13 +6,13 @@ The exact limiting distribution of the Dickey-Fuller t-ratio in Julia.
 t-ratios under local alternatives, phi = 1 + c/n, by the exact representations of two papers. The lead paper,
 
 > Bao, Y., Broda, S. A. and Kan, R., "Exact Limiting Distributions of Unit Root t-Ratios", working paper, 2026,
-> available at <https://papers.ssrn.com/sol3/papers.cfm?abstract_id=7745921>,
+> available at <https://doi.org/10.2139/ssrn.7745921>,
 
 gives the inversion formula on paths around the singularities of the joint moment generating function and with it the
 limit for any piecewise smooth deterministic terms; its companion,
 
 > Bao, Y., Broda, S. A. and Kan, R., "Low-Rank Representations of the Classical Dickey-Fuller Limits, with an Extension
-> to Predictive Regressions", working paper, 2026, available at <https://papers.ssrn.com/sol3/papers.cfm?abstract_id=7725619>,
+> to Predictive Regressions", working paper, 2026, available at <https://doi.org/10.2139/ssrn.7725619>,
 
 gives the representations of the classical cases, in which the numerator has rank one or two (the line integral and the
 conditional integral), and the probabilities of regions of the plane of the numerator and the denominator.
@@ -123,7 +123,7 @@ repository up to DF-Limit commit b484d4f; this package is its home since.
   title  = {Exact Limiting Distributions of Unit Root $t$-Ratios},
   year   = {2026},
   note   = {Working paper, available at SSRN},
-  url    = {https://papers.ssrn.com/sol3/papers.cfm?abstract_id=7745921}
+  doi    = {10.2139/ssrn.7745921}
 }
 
 @unpublished{BaoBrodaKan2026lowrank,
@@ -131,6 +131,6 @@ repository up to DF-Limit commit b484d4f; this package is its home since.
   title  = {Low-Rank Representations of the Classical {Dickey}--{Fuller} Limits, with an Extension to Predictive Regressions},
   year   = {2026},
   note   = {Working paper, available at SSRN},
-  url    = {https://papers.ssrn.com/sol3/papers.cfm?abstract_id=7725619}
+  doi    = {10.2139/ssrn.7725619}
 }
 ```
