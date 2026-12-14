@@ -255,6 +255,12 @@ end
         @test D.br == [0.0, 0.3, 1.0]
         @test maximum(abs, dist_cdf(D, xs) - dist_cdf(perron(:C, 0.3), xs)) < 1e-11
         @test_throws ArgumentError design_from_matrix(hcat(ones(500), (1:500) ./ 500, [t == 250 ? 1.0 : 0.0 for t in 1:500]))
+        # where a design jumps: level shifts, not joined changes of slope nor the computational breaks of fdesign
+        @test jumps(trend(1)) == Float64[] && jumps(trend(-1)) == Float64[]
+        @test jumps(perron(:A, 0.3)) == [0.3] && jumps(perron(:B, 0.3)) == Float64[] && jumps(perron(:C, 0.3)) == [0.3]
+        @test jumps(fdesign(r -> [1.0, r, r > 0.4 ? 1.0 : 0.0, max(r - 0.7, 0.0)], [0.4, 0.7])) == [0.4]
+        @test jumps(fdesign(r -> [1.0, sin(r)], Float64[])) == Float64[]
+        @test jumps(detrend_first(perron(:C, 0.3))) == [0.3] == prep(perron(:C, 0.3)).jl
         P = prep(perron(:C, [0.25, 0.5, 0.75])); @test (P.r, P.rp, P.rm) == (8, 4, 4)
     end
     @testset "GLS detrending and c > 0" begin

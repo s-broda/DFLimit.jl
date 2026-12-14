@@ -2,6 +2,12 @@
 
 ## 0.6.0 (unreleased)
 
+### Where a design jumps (14 December 2026)
+
+- `jumps(D)` returns the break points at which a design jumps (a shift in the level; not a joined change of slope, not
+  a computational break of `fdesign`), by the rule the engine itself uses when it prepares a design. A routine that
+  runs the regression needs them: the statistic that detrends first has a dummy for the observation after each jump.
+
 ### One method for the t-ratio's distribution
 
 - **The form along parabolas.** `ltratio_cdf`, `ltratio_pdf`, `ltratio_icdf` (case strings and designs), `dist_cdf`,

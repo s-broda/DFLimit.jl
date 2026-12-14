@@ -49,6 +49,7 @@ fdesign
 ltrend
 design_from_matrix
 detrend_first
+jumps
 ```
 
 ## The general engine

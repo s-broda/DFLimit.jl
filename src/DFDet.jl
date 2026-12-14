@@ -32,7 +32,7 @@ using StaticArrays: SMatrix, SVector, MMatrix, MVector
 
 export Determ, trend, perron, Prep, prep, prep_gls, Model, model, Qf, sigma, mgfparts, tparts, logMtilde, rootpath, Dval, logmgf, tstar, linepath, rootinfo,
        CPath, cpath, contour_eval, dist_cdf, dist_pdf, dist_quantile, simulate_tratio,
-       coef_cdf, coef_pdf, coef_quantile, coef_cdf_gp, dist_moments, local_power, fdesign, ltrend, design_from_matrix, regmat, simulate_gls,
+       coef_cdf, coef_pdf, coef_quantile, coef_cdf_gp, dist_moments, local_power, fdesign, ltrend, design_from_matrix, regmat, jumps, simulate_gls,
        detrend_first, simulate_first, variance_profile,
        XSpec, contour_eval_specs, lin_cdf, lin_pdf, lin_quantile, v_cdf, v_pdf, power_envelope, adfmax_cdf, adfmax_pdf, adfmax_quantile,
        region_prob, empty_caches!
@@ -436,17 +436,40 @@ end
 Prep(D::Determ, K::Int, p::Int, nj::Int, N::Int, deg::Int, br, g, jl, A, B, L, Dv, r::Int, rp::Int, rm::Int, G, b, off, cbar::Float64) =
     Prep(D, K, p, nj, N, deg, br, g, jl, A, B, L, Dv, r, rp, rm, G, b, off, cbar, :onestep)
 
-function prep(D::Determ)
-    D.detrend in (:onestep, :first) || throw(ArgumentError("the statistic of the design must be :onestep or :first"))
-    K = nreg(D); np = npc(D); deg = size(D.C[1], 1) - 1; br = copy(D.br)
+"""the breaks at which d jumps, and the jumps Delta_i (K numbers each): a break counts when some regressor's value from
+the right differs from its value there by more than 1e-12 in absolute value (the rule of `prep` and of `jumps`)"""
+function jumpsizes(D::Determ)
+    K = nreg(D); np = npc(D)
     jl = Float64[]; Dl = Vector{Float64}[]
     for j in 1:np-1
-        lam = br[j+1]
+        lam = D.br[j+1]
         dl = [evalpoly(lam - poff(D, j + 1), view(D.C[j+1], :, i)) - evalpoly(lam - poff(D, j), view(D.C[j], :, i)) for i in 1:K]
         if maximum(abs, dl; init = 0.0) > 1e-12
             push!(jl, lam); push!(Dl, dl)
         end
     end
+    jl, Dl
+end
+
+"""
+    jumps(D::Determ)
+
+The break points `0 < lambda < 1` at which the design jumps, in increasing order; empty for a continuous design and for
+a design without deterministic terms.  A break is a jump when some regressor's value from the right differs from its
+value at the break by more than `1e-12` in absolute value.  These are the points at which the limit process enters the
+law of the statistic (`prep(D).jl`); a break at which only a derivative changes (a joined change of slope) and a
+computational break of `fdesign` are not among them.  In the regression, a jump at `lambda` falls after observation
+`floor(lambda n)`: `d(t/n)` is left-continuous at a break, as the dummy `1{t > T_B}` (see `regmat`).
+
+A regression routine needs these points for the statistic that detrends first (`detrend_first`), whose second
+regression has a dummy for the observation after each jump.
+"""
+jumps(D::Determ) = jumpsizes(D)[1]
+
+function prep(D::Determ)
+    D.detrend in (:onestep, :first) || throw(ArgumentError("the statistic of the design must be :onestep or :first"))
+    K = nreg(D); np = npc(D); deg = size(D.C[1], 1) - 1; br = copy(D.br)
+    jl, Dl = jumpsizes(D)
     nj = length(jl)
     if K == 0
         g = [zeros(deg + 1, 0) for _ in 1:np]; p = 0

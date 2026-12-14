@@ -46,10 +46,10 @@ end
 include("DFKan.jl")
 
 include("DFDet.jl")
-using .DFDet: Determ, trend, perron, fdesign, ltrend, design_from_matrix, detrend_first, dist_cdf, dist_pdf, dist_quantile,
+using .DFDet: Determ, trend, perron, fdesign, ltrend, design_from_matrix, detrend_first, jumps, dist_cdf, dist_pdf, dist_quantile,
               dist_moments, coef_pdf, coef_quantile, local_power, lin_cdf, lin_pdf, lin_quantile, v_cdf, v_pdf,
               adfmax_quantile, region_prob, simulate_tratio, simulate_gls, simulate_first, empty_caches!
-export Determ, trend, perron, fdesign, ltrend, design_from_matrix, detrend_first, dist_cdf, dist_pdf, dist_quantile,
+export Determ, trend, perron, fdesign, ltrend, design_from_matrix, detrend_first, jumps, dist_cdf, dist_pdf, dist_quantile,
        dist_moments, coef_pdf, coef_quantile, local_power, lin_cdf, lin_pdf, lin_quantile, v_cdf, v_pdf,
        adfmax_quantile, region_prob, simulate_tratio, simulate_gls, simulate_first, empty_caches!
 
