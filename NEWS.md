@@ -7,6 +7,10 @@
 - `jumps(D)` returns the break points at which a design jumps (a shift in the level; not a joined change of slope, not
   a computational break of `fdesign`), by the rule the engine itself uses when it prepares a design. A routine that
   runs the regression needs them: the statistic that detrends first has a dummy for the observation after each jump.
+- `regmat(D, n)`, the regressors of a design at t/n, t = 1, ..., n, is exported by the package (it was exported by
+  the module `DFLimit.DFDet` only), as the R and Python packages export theirs.
+- `dist_cdf` and `ltratio_cdf` return values in [0, 1]: far in the tails the rounding could carry a value across 0 or
+  1 by about 1e-10 at most. The quantiles are unchanged.
 
 ### One method for the t-ratio's distribution
 

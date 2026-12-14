@@ -314,6 +314,9 @@ errp(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprin
             fdd = [(h = 2e-3 * min(Fx[i], 1 - Fx[i]) / f[i]; (-PD.pcdf(Q, x + 2h) + 8 * PD.pcdf(Q, x + h) - 8 * PD.pcdf(Q, x - h) + PD.pcdf(Q, x - 2h)) / (12h)) for (i, x) in enumerate(xs)]
             @test Q.neng == 0 && minimum(F) > -1e-9 && maximum(F) < 1 + 1e-9 && minimum(diff(F)) > -1e-9
             @test maximum(abs.(fdd .- f) ./ f) < 1e-6 && xs[end] < xs[end-1] + 5
+            # the user-level function is in [0, 1] (the rounding carries the formula's value to 1 + 1.1e-10 at c = -300)
+            Fu = dist_cdf(trend(-1), vcat(g, [5.0, 20.0]), c; c0 = 7.0, start = :fixed, gamma0 = 5.0)
+            @test all(0 .<= Fu .<= 1) && maximum(abs, Fu[1:200] .- F) < 1e-9
         end
     end
     @testset "a fixed start above the unit root: the panels near z = 0 summed, not extrapolated" begin

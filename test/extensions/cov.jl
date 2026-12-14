@@ -38,7 +38,7 @@ Phi(x) = DD.normcdf_(x)
         for D in (trend(-1), trend(0), perron(:A, 0.3)), c in (0.0, -10.0)
             @test dist_cdf(D, xs, c; rho = 1.0) == dist_cdf(D, xs, c)
             @test dist_pdf(D, xs, c; rho = 1) == dist_pdf(D, xs, c)
-            @test dist_cdf(D, xs, c; rho = -1.0) == 1 .- DFLimit.DFDet.dist_cdf_old(D, -xs, c)   # (rho != 1 is the old general engine)
+            @test dist_cdf(D, xs, c; rho = -1.0) == clamp.(1 .- DFLimit.DFDet.dist_cdf_old(D, -xs, c), 0, 1)   # (rho != 1 is the old general engine; the user-level function is in [0, 1])
             @test dist_pdf(D, xs, c; rho = -1.0) == DFLimit.DFDet.dist_pdf_old(D, -xs, c)
             @test dist_cdf(D, xs, c; rho = 0.0) == Phi.(xs)
         end

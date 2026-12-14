@@ -3275,7 +3275,9 @@ rho != 1 through the old functions (`dist_cdf_old`, `dist_pdf_old`, with all the
 computed by the shift of the argument by default (`cov_method`, `shift_both`)"""
 function par_dist(fn::String, which::Int, D::Determ, xs::AbstractVector, c; c0::Real = 0.0, start::Symbol = :zero, gamma0::Real = 0.0,
                   gls = nothing, vol = nothing, rho::Real = 1.0, verified::Bool = false, vtol::Real = 1e-9, kw...)
-    rho != 1 && return (which == 1 ? dist_cdf_old : dist_pdf_old)(D, xs, c; c0, start, gamma0, gls, vol, rho, verified, vtol, kw...)
+    # the distribution function is returned in [0, 1]: far in the tails the rounding, of the order of the accuracy, can
+    # carry a value across 0 or 1 (1 + 1.1e-10 at c = -300 with a fixed start); NaN is kept
+    rho != 1 && return unit01(which, (which == 1 ? dist_cdf_old : dist_pdf_old)(D, xs, c; c0, start, gamma0, gls, vol, rho, verified, vtol, kw...))
     par_check(fn, c, kw, verified)
     par_args(fn, c, c0, start, gamma0, vol)
     xv = Float64[x for x in xs]
@@ -3284,8 +3286,9 @@ function par_dist(fn::String, which::Int, D::Determ, xs::AbstractVector, c; c0::
         which == 1 ? DFPar.pcdf(Q, xv) : DFPar.ppdf(Q, xv)
     end::Vector{Float64}
     verified && par_verify(fn, which, v, D, xv, c, Float64(c0), start, Float64(gamma0), gls, vol, Float64(vtol), kw)
-    v
+    unit01(which, v)
 end
+unit01(which::Int, v) = which == 1 ? clamp.(v, 0.0, 1.0) : v
 """dist_quantile: the formula's quantile, and with verified = true F(x) - p by the old checked evaluation"""
 function par_quantile(fn::String, D::Determ, p::Real, c; x0 = nothing, tol = nothing, c0::Real = 0.0, start::Symbol = :zero,
                       gamma0::Real = 0.0, gls = nothing, vol = nothing, rho::Real = 1.0, verified::Bool = false, vtol::Real = 1e-9, kw...)
