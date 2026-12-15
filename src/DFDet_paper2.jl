@@ -22,11 +22,7 @@ function prep_pt(D::Determ, cbar::Float64)
     (cbar < 0 && isfinite(cbar)) || throw(ArgumentError("the point-optimal statistic needs cbar < 0 (a finite number)"))
     K = nreg(D); np = npc(D); deg = size(D.C[1], 1) - 1; br = copy(D.br)
     rows = [permutedims(dval(D, 0.0))]
-    for j in 1:np-1
-        lam = br[j+1]
-        dl = [evalpoly(lam - poff(D, j + 1), view(D.C[j+1], :, i)) - evalpoly(lam - poff(D, j), view(D.C[j], :, i)) for i in 1:K]
-        maximum(abs, dl; init = 0.0) > 1e-12 && push!(rows, permutedims(dl))
-    end
+    for dl in jumpsizes(D)[2]; push!(rows, permutedims(dl)); end
     Mr = reduce(vcat, rows)
     Z = nullspace(Mr; atol = 1e-10 * max(1.0, maximum(abs, Mr))); k = size(Z, 2)
     offs = [poff(D, j) for j in 1:np]
@@ -271,11 +267,7 @@ linear trend among the trend functions J_0(1) = 0 (a1 = 0), and the statistic is
 function prep_lm(D::Determ)
     K = nreg(D); np = npc(D); br = copy(D.br)
     rows = [permutedims(dval(D, 0.0))]
-    for j in 1:np-1
-        lam = br[j+1]
-        dl = [evalpoly(lam - poff(D, j + 1), view(D.C[j+1], :, i)) - evalpoly(lam - poff(D, j), view(D.C[j], :, i)) for i in 1:K]
-        maximum(abs, dl; init = 0.0) > 1e-12 && push!(rows, permutedims(dl))
-    end
+    for dl in jumpsizes(D)[2]; push!(rows, permutedims(dl)); end
     Mr = reduce(vcat, rows); Z = nullspace(Mr; atol = 1e-10 * max(1.0, maximum(abs, Mr))); k = size(Z, 2)
     k > 0 || throw(ArgumentError("prep_lm: no trend function that vanishes at the origin and does not jump"))
     offs = [poff(D, j) for j in 1:np]

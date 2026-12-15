@@ -2,7 +2,7 @@
 
 ## 0.6.0 (unreleased)
 
-### Where a design jumps (14 December 2026)
+### Where a design jumps (14 and 15 December 2026)
 
 - `jumps(D)` returns the break points at which a design jumps (a shift in the level; not a joined change of slope, not
   a computational break of `fdesign`), by the rule the engine itself uses when it prepares a design. A routine that
@@ -11,6 +11,11 @@
   the module `DFLimit.DFDet` only), as the R and Python packages export theirs.
 - `dist_cdf` and `ltratio_cdf` return values in [0, 1]: far in the tails the rounding could carry a value across 0 or
   1 by about 1e-10 at most. The quantiles are unchanged.
+- What counts as a jump is now relative to the regressor: a break is a jump when some regressor's values on its two sides
+  differ by more than `1e-6` of that regressor's range (and by more than its rounding), where it was `1e-12` in absolute
+  value. `ltrend(p)` with p = 8 or more and a regressor with large values (`exp(20r)`) had their computational breaks
+  counted as jumps; the law of the one-step statistic does not change (to 1e-11), and the GLS law of `ltrend(16)`, an
+  error before, is computed.
 
 ### One method for the t-ratio's distribution
 

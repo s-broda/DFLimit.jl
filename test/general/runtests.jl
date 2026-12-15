@@ -261,6 +261,18 @@ end
         @test jumps(fdesign(r -> [1.0, r, r > 0.4 ? 1.0 : 0.0, max(r - 0.7, 0.0)], [0.4, 0.7])) == [0.4]
         @test jumps(fdesign(r -> [1.0, sin(r)], Float64[])) == Float64[]
         @test jumps(detrend_first(perron(:C, 0.3))) == [0.3] == prep(perron(:C, 0.3)).jl
+        # the rule is relative to the range of each regressor: the computational breaks of a Legendre basis of high degree
+        # and of a regressor with large values are no jumps, a jump on top of a large constant is one, and a difference
+        # below 1e-6 of the range is not
+        @test all(isempty(jumps(ltrend(p))) for p in (8, 12, 20, 30))
+        @test jumps(fdesign(r -> [1.0, exp(20r)])) == Float64[]
+        @test jumps(fdesign(r -> [1.0, 1e8 + (r > 0.5)], [0.5])) == [0.5]
+        Dj(e) = Determ([0.0, 0.5, 1.0], [[1.0 0.0; 0.0 1.0], [1.0 e; 0.0 1.0]], "a trend with a jump of $e")
+        @test jumps(Dj(1e-5)) == [0.5] && jumps(Dj(5e-7)) == Float64[]
+        # the GLS law of a Legendre trend of high degree is computed (an error before, from the false jumps)
+        let D = ltrend(16), F = dist_cdf(D, [-10.5, -9.0, -7.5, -6.0], 0.0; gls = -13.5)
+            @test all(diff(F) .> 0) && all(0 .<= F .<= 1)
+        end
         P = prep(perron(:C, [0.25, 0.5, 0.75])); @test (P.r, P.rp, P.rm) == (8, 4, 4)
     end
     @testset "GLS detrending and c > 0" begin

@@ -232,8 +232,8 @@ function line_refusal(D::Determ, c::Float64, start::Symbol, gamma0::Float64, gls
         " (the numerator has rank $(P.r), $(P.rp) positive and $(P.rm) negative roots)"
 end
 
-"""whether d jumps at a break of D by more than 1e-9 times its size (the Chebyshev re-expansions of `fdesign` meet at
-their computational breaks to about 1e-12, which `prep` already counts as jumps at high degree)"""
+"""whether d jumps at a break of D by more than 1e-9 times its size: the test of the line integral's reach, stricter
+than the jump rule of `prep` (`jumptol`), so that a design whose pieces meet less closely than that goes to the paths"""
 function line_jumps(D::Determ)
     sz = max(1.0, maximum(abs, dval(D, 0.5)), maximum(abs, dval(D, 0.0)), maximum(abs, dval(D, 1.0)))
     for j in 1:npc(D)-1

@@ -436,15 +436,43 @@ end
 Prep(D::Determ, K::Int, p::Int, nj::Int, N::Int, deg::Int, br, g, jl, A, B, L, Dv, r::Int, rp::Int, rm::Int, G, b, off, cbar::Float64) =
     Prep(D, K, p, nj, N, deg, br, g, jl, A, B, L, Dv, r, rp, rm, G, b, off, cbar, :onestep)
 
+# The jump rule (one rule for `prep`, `prep_gls`, `prep_pt`, `prep_lm`, `detrend_first` and `jumps`).  A difference of the
+# two pieces at a break counts for regressor i when it exceeds JUMP_REL times the range of that regressor (its largest
+# less its smallest value at the ends of the pieces) and JUMP_ABS times its largest absolute value there (at least
+# JUMP_ABS): the pieces that `fdesign` re-expands about the left ends of its computational breaks meet to their rounding
+# only, which is 1e-12 of the size of the regressor at degree 8 and 3e-8 at degree 30 (the Legendre basis of `ltrend`;
+# 2e-6 at degree 40), and an absolute bound takes the rounding of a large regressor (exp(20 r), values to 5e8) for
+# jumps.  The range and not the size, so that a constant added to a regressor does not hide its jump.  Leaving a jump
+# below the bound out of the law changes that of the one-step statistic by about the size of the jump relative to the
+# range; under GLS detrending the limit drops a trend function that jumps, however little, and a jump that small is one
+# the sample does not see (December 15, 2026; before: 1e-12 in absolute value).
+const JUMP_ABS = 1e-12
+const JUMP_REL = 1e-6
+"""the bounds of the jump rule, one per regressor: max(JUMP_ABS max(1, largest |d_i|), JUMP_REL (largest d_i - smallest
+d_i)), the values at the two ends of every piece"""
+function jumptol(D::Determ)
+    K = nreg(D); np = npc(D)
+    lo = fill(Inf, K); hi = fill(-Inf, K)
+    for j in 1:np, i in 1:K
+        c = view(D.C[j], :, i)
+        for r in (D.br[j], D.br[j+1])
+            v = evalpoly(r - poff(D, j), c)
+            lo[i] = min(lo[i], v); hi[i] = max(hi[i], v)
+        end
+    end
+    [max(JUMP_ABS * max(1.0, abs(lo[i]), abs(hi[i])), JUMP_REL * (hi[i] - lo[i])) for i in 1:K]
+end
+
 """the breaks at which d jumps, and the jumps Delta_i (K numbers each): a break counts when some regressor's value from
-the right differs from its value there by more than 1e-12 in absolute value (the rule of `prep` and of `jumps`)"""
+the right differs from its value there by more than the bound of `jumptol` (the rule of `prep` and of `jumps`)"""
 function jumpsizes(D::Determ)
     K = nreg(D); np = npc(D)
     jl = Float64[]; Dl = Vector{Float64}[]
+    tol = jumptol(D)
     for j in 1:np-1
         lam = D.br[j+1]
         dl = [evalpoly(lam - poff(D, j + 1), view(D.C[j+1], :, i)) - evalpoly(lam - poff(D, j), view(D.C[j], :, i)) for i in 1:K]
-        if maximum(abs, dl; init = 0.0) > 1e-12
+        if any(i -> abs(dl[i]) > tol[i], 1:K)
             push!(jl, lam); push!(Dl, dl)
         end
     end
@@ -456,7 +484,8 @@ end
 
 The break points `0 < lambda < 1` at which the design jumps, in increasing order; empty for a continuous design and for
 a design without deterministic terms.  A break is a jump when some regressor's value from the right differs from its
-value at the break by more than `1e-12` in absolute value.  These are the points at which the limit process enters the
+value at the break by more than `1e-6` of that regressor's range (its largest less its smallest value at the ends of
+the pieces; and by more than its rounding, `1e-12` of its largest absolute value).  These are the points at which the limit process enters the
 law of the statistic (`prep(D).jl`); a break at which only a derivative changes (a joined change of slope) and a
 computational break of `fdesign` are not among them.  In the regression, a jump at `lambda` falls after observation
 `floor(lambda n)`: `d(t/n)` is left-continuous at a break, as the dummy `1{t > T_B}` (see `regmat`).
@@ -546,11 +575,7 @@ function prep_gls(D::Determ, cbar::Real)
     K = nreg(D); np = npc(D); deg = size(D.C[1], 1) - 1; br = copy(D.br)
     # the directions b with d(0)' b = 0 and Delta_i' b = 0
     rows = [permutedims(dval(D, 0.0))]
-    for j in 1:np-1
-        lam = br[j+1]
-        dl = [evalpoly(lam - poff(D, j + 1), view(D.C[j+1], :, i)) - evalpoly(lam - poff(D, j), view(D.C[j], :, i)) for i in 1:K]
-        maximum(abs, dl; init = 0.0) > 1e-12 && push!(rows, permutedims(dl))
-    end
+    for dl in jumpsizes(D)[2]; push!(rows, permutedims(dl)); end
     Mr = reduce(vcat, rows)
     Z = nullspace(Mr; atol = 1e-10 * max(1.0, maximum(abs, Mr)))
     k = size(Z, 2)
@@ -571,7 +596,7 @@ function prep_gls(D::Determ, cbar::Real)
     for j in 1:np-1
         lam = br[j+1]
         dd = ev(Cd, j + 1, lam) .- ev(Cd, j, lam)
-        maximum(abs, dd; init = 0.0) < 1e-9 * max(1.0, maximum(abs, ev(Cd, j, lam))) || error("prep_gls: delta not continuous at $lam")
+        maximum(abs, dd; init = 0.0) < 1e-5 * max(1.0, maximum(abs, ev(Cd, j, lam))) || error("prep_gls: delta not continuous at $lam")
         s1 = ev(Cd1, j + 1, lam) .- ev(Cd1, j, lam)
         maximum(abs, s1; init = 0.0) > 1e-12 && (push!(jl, lam); push!(vs, s1))
     end
@@ -972,11 +997,7 @@ function kappa_span(D::Determ)
     G = Gf[1:K, 1:K]; Cx = Gf[1:K, K+1:2K]; E = Gf[K+1:2K, K+1:2K]
     R = E - transpose(Cx) * (G \ Cx); R = (R + transpose(R)) ./ 2
     rows = [R]
-    for j in 1:np-1
-        lam = D.br[j+1]
-        dl = [evalpoly(lam - poff(D, j + 1), view(D.C[j+1], :, i)) - evalpoly(lam - poff(D, j), view(D.C[j], :, i)) for i in 1:K]
-        maximum(abs, dl; init = 0.0) > 1e-12 && push!(rows, permutedims(dl))
-    end
+    for dl in jumpsizes(D)[2]; push!(rows, permutedims(dl)); end
     Mr = reduce(vcat, rows)
     S = nullspace(Mr; atol = 1e-9 * max(1.0, maximum(abs, Mr)))
     size(S, 2) == 0 && return 0.5, Float64[]
