@@ -4189,13 +4189,15 @@ c0 (T = (U - c0 V)/sqrt(V)), the start (:zero, :fixed with gamma0, :stationary),
 variance path (vol = volpath(breaks, omega)), by the formula along parabolas (Gil-Pelaez for U - c0 V - x sqrt(V); the
 module DFPar): one rule for every design, c and c0.  c must be at most 12 (every element of a vector c): beyond, the
 transform is not resolved in double precision, and an ArgumentError is raised; with a fixed start (gamma0 != 0) c must be
-at most 3 (beyond, the table is not resolved for gamma0 of order one; an ArgumentError).  Where the method's table is left
-unresolved (a few fixed starts with a large |c gamma0|, and no deterministic terms above the unit root with c0 near c), the
+at most 4 (beyond, the table is not resolved for gamma0 of order one; an ArgumentError).  Where the method's guard trips
+(its table left unresolved: a few fixed starts with a large |c gamma0|, and no deterministic terms above the unit root with
+c0 near c; or, with a fixed start, the exponent of the transform not reproduced at a node of its grid), the
 value is taken from the old engines by a fixed rule (the classical engine for a classical case, the general engine's
-inversion on paths otherwise), with a warning that names the case.  verified = true computes every value a second time by
-the old checked evaluation (the classical engine with verified = true for the classical cases DK, DU, DT, SK, SU, ST, DG,
-the general engine's checked inversion otherwise), warns where the two differ by more than vtol (the density: relative to
-max(1, f)) and returns the formula's values; where the old engines refuse the case, verified = true raises an
+inversion on paths otherwise), with a warning that names the case and the reason.  verified = true computes every value a
+second time by the old checked evaluation (the classical engine with verified = true for the classical cases DK, DU, DT,
+SK, SU, ST, DG, the general engine's checked inversion otherwise); where the two differ by more than vtol (the density:
+relative to max(1, f)) it warns, naming both values, and returns NaN there, since neither value is then the checked one
+(a larger vtol accepts a looser agreement); where the old engines refuse the case, verified = true raises an
 ArgumentError.  A normal component (rho != 1; the covariate-augmented t-ratio, the predictive regression) is computed
 through `dist_cdf_old`, whose keywords it takes: by default (method = :auto) by the formula along parabolas with the shift
 of the argument (the value at x/rho with the parabolic transform on the line Im om = (1 - rho^2)/(2 rho^2), the Poisson

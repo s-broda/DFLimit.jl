@@ -18,6 +18,21 @@
   table. Found and repaired by Raymond Kan.
 - Laws with a zero or a stationary start do not change. The other laws with a fixed start change by less than 1e-10.
 - A test set with ten such values (`test/parabola.jl`): the tests passed with the error before, and fail with it now.
+- The guard looks at the transform itself. With a fixed start, each node of the grid now compares the exponent from
+  its stored coefficients with a direct evaluation by the linear system, at up to fourteen arguments from below the
+  smallest pole to far above the largest, and looks at the modulus of the transform there, which cannot exceed one. A
+  law in which the first differs by more than 1e-9, or the second exceeds one by more than 1e-8, is handed to the old
+  engines with a warning that names the reason, as a law with an unresolved table is. In 624 laws with a fixed start
+  the first reads 1.5e-11 at most; in the ten laws above, with the coefficients taken from one circle as before, it
+  reads 3.9e-8 to 3.4e-3, so that every one of them would have been caught (the modulus exceeds one in three of them
+  only). The checks cost 1 to 5 per cent of the set-up of a law with a fixed start and nothing for a further value;
+  laws without a fixed start do not run them. Proposed by Raymond Kan.
+- `verified = true` no longer returns the formula's value where the two evaluations differ by more than `vtol`: it
+  returns NaN at those arguments, with the warning that names both values (a quantile whose check fails is NaN as
+  well). In the laws above the value returned until now was the wrong one of the two. Where the second evaluation
+  has no value, NaN is returned too, with a warning. A larger `vtol` accepts a looser agreement.
+- Where the guard trips and the inversion on paths has no value either (NaN, or a singular system in its tracking of
+  the roots), NaN is returned with a warning that says so, instead of an exception from inside the engine.
 
 ### Where a design jumps (14 and 15 December 2026)
 

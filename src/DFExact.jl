@@ -2599,8 +2599,8 @@ package computes it for the case's design (one rule for every case, c and c0; th
 (beyond, the transform is not resolved in double precision, and an ArgumentError is raised) and, with a fixed start
 g0 != 0, for c <= 4 (beyond, the table of the formula is not resolved for g0 of order one; an ArgumentError).  verified = true: every value
 a second time by this engine's checked evaluation (verified = true, the conditional and contour integrals with their
-agreement rules), a warning where the two differ by more than vtol, the formula's value returned; an ArgumentError where
-this engine refuses the case.  The keywords method and engine were removed.  vol (a volatility path, and c a vector of
+agreement rules); where the two differ by more than vtol, a warning that names both values and NaN returned there; an
+ArgumentError where this engine refuses the case.  The keywords method and engine were removed.  vol (a volatility path, and c a vector of
 one value per regime) as in `dist_cdf`; rho != 1 (a normal component) by the general engine's functions, which take
 the formula along parabolas with the shift of the argument by default (`DFDet.shift_both`; method = :lines and :mixture
 the computations of before); rho = -1 the reflection, on the old engines.

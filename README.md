@@ -65,8 +65,9 @@ followed by `K` (no deterministic terms, tau), `U` (intercept, tau_mu) or `T` (i
 may be given (see "Two engines" below). The distribution function, the density and the quantiles of the t-ratio are computed by one method, the form along
 parabolas of the lead paper's inversion formula ("One method for the t-ratio's distribution" below): there is no choice of
 method or engine, and the keywords `method` and `engine` of versions up to 0.5.0 raise an `ArgumentError`.
-`verified = true` computes every value a second time by the old checked engines and warns where the two differ by more
-than `vtol` (1e-9 by default); where the old engines refuse the case it raises an `ArgumentError`. The distribution is
+`verified = true` computes every value a second time by the old checked engines; where the two differ by more than `vtol`
+(1e-9 by default) it warns, naming both values, and returns NaN there; where the old engines refuse the case it raises an
+`ArgumentError`. The distribution is
 computed for c <= 12, and with a fixed start (`g0`, `gamma0` not zero) for c <= 4; beyond, these functions raise an
 `ArgumentError` (the transform is no longer resolved in double precision). `x`, `y` and the probabilities `p` may be arrays. The boundary `bnd` of `ltratio_region` is a NamedTuple (or a
 Dict): `(type = "line", a, b)`, `(type = "parabola", x, c0)`, `(type = "wap", k, omega)` or `(type = "fun", g)` with
@@ -108,8 +109,10 @@ Values come from the old engines in three situations only. The other functions o
 t-ratio, the ADFmax functions, the point-optimal statistic) are computed as before; a normal component (`rho != 1`) is
 computed by the same formula with the shift of the argument (below), and by the old engines only with `method = :lines`
 or `:mixture`, `verified = true`, `rho = -1`, or c outside the formula's range. `verified = true` adds a second evaluation by
-the old checked engines, the classical engine for a case string and the general engine otherwise, and compares. And
-where the table of a law is not resolved, the value is handed to those engines with a warning that names the case: in
+the old checked engines, the classical engine for a case string and the general engine otherwise, and compares (NaN and
+a warning where they differ by more than `vtol`). And
+where the guard of a law trips (its table is not resolved, or with a fixed start the exponent of the transform is not
+reproduced at a node of its grid), the value is handed to those engines with a warning that names the case: in
 a sweep of 2,253 laws over the package's range (every kind of design, the three starts, c from -550 to 12, c0 up to
 +-15, gamma0 up to 5) this happens only at arguments within 1e-7 of zero for a fixed start with c0 = 0 and
 |c gamma0| of 750 and more. Above c = 12 the six functions raise an `ArgumentError`, and with a fixed start above

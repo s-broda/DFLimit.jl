@@ -150,7 +150,8 @@ mutable struct PQ2
                                                      # (a fixed start moves the mass out like a c that many times larger)
     pkY::Vector{ComplexF64}; pkR::Matrix{ComplexF64} # the peak's root at the nodes: z^2 mu_1 and R = P/(1 - mu_1 s) (`peakroots`)
     pkok::Vector{Bool}                               # panel p: mu_1 found and dominant at its 16 nodes (empty: no peak, cpk = 0)
-end
+    chk::Float64; lphi::Float64                      # a fixed start: the nodes' checks (`expchk`): the exponent's error and
+end                                                  # log of the transform's modulus, the largest (0 without a fixed start)
 
 const PKW = [1.0, 6.0]                              # split a panel when the peak's width < its width/PKW[1] and its distance < PKW[2] widths
 const PKD = Ref(16.0)
@@ -174,13 +175,15 @@ const FIXC = Ref(true)                              # (`psid`: a fixed start abo
 const KG = 40                                        # the smallest geometric edge is 2^-KG
 const NTAU = 20                                      # Chebyshev nodes in tau = z^2 on [0, tau_m]
 
+const EXPCHK = Ref(true)                            # (`nodedata`: the check of the exponent at each node, `expchk`)
+const NCIRC = Ref(true)                             # (`nodedata`; false: the start's numerator from the one circle, as before 19 December 2026)
 "the data at t = i tau from the engine: (log D_V, C, N, cf)"
 function nodedata(Mo, cc::Float64, tau::Float64, W, r::Int, fixed::Bool, Bf::Matrix{ComplexF64})
     p = mgfparts(Mo, cc, complex(0.0, tau), W)
     mu = p[3]
     C = zeros(ComplexF64, r + 1); C[1] = 1
     @inbounds for k in 1:r, m in k+1:-1:2; C[m] -= mu[k] * C[m-1]; end
-    Nc = zeros(ComplexF64, r); cf = 0.0im
+    Nc = zeros(ComplexF64, r); cf = 0.0im; chk = (0.0, 0.0)
     if fixed && r > 0
         fx = p[4]; cf = fx.cf
         mm = maximum(abs, mu; init = 0.0); rs = 0.5 / max(mm, 1e-3)
@@ -208,7 +211,7 @@ function nodedata(Mo, cc::Float64, tau::Float64, W, r::Int, fixed::Bool, Bf::Mat
         am = sort!([abs(mu[k]) for k in 1:r]; rev = true)
         best = fill(Inf, r)
         va = Vector{ComplexF64}(undef, M); fc = Vector{ComplexF64}(undef, M)
-        for k in 0:r
+        for k in 0:(NCIRC[] ? r : -1)
             R = rs
             if k >= 1
                 am[k] > 1e-12 || break
@@ -238,10 +241,48 @@ function nodedata(Mo, cc::Float64, tau::Float64, W, r::Int, fixed::Bool, Bf::Mat
                 if e < best[m+1]; best[m+1] = e; Nc[m+1] = fc[m+1] / pw; end
             end
         end
+        EXPCHK[] && (chk = expchk(fx, C, Nc, mu, r, Bf, p[2], cf, Mo.g0^2))
     elseif fixed
         cf = p[4].cf
     end
-    p[2], C, Nc, cf
+    p[2], C, Nc, cf, chk[1], chk[2]
+end
+
+"""the checks of a node's coefficients with a fixed start, at s = +-i u (the sign alternating), u on a geometric grid from
+below the smallest pole 1/|mu_1| to above the largest (ratio 4, 14 points at most) and far beyond it (where the leading
+coefficients alone are left):
+(1) the exponent s N(s)/P(s) from the stored coefficients (Horner, as the panels evaluate it) against E1(s) from the
+    linear system (`fixE1`): the largest g0^2 |s N/P - E1| min(1, |phi(s)|), phi the transform there (the error that the
+    difference leaves in the transform; near a pole of E1 on the far side the difference is large and phi is zero);
+(2) the modulus of the transform from the stored coefficients, which is a characteristic function at these arguments:
+    the largest log |phi(s)| (at most zero up to rounding).
+A wrong coefficient of N or of P shows here whatever its cause; the table's own indicator (`LTab.unres`) measures the
+smoothness of Psi and does not see an error that varies smoothly.  The cost is one r x r linear system a point, at the
+set-up of the law and with a fixed start only; nothing is added to the panels' sums."""
+@noinline function expchk(fx, C::Vector{ComplexF64}, Nc::Vector{ComplexF64}, mu, r::Int, Bf::Matrix{ComplexF64}, lD::ComplexF64,
+                cf::ComplexF64, g02::Float64)
+    g02 == 0 && return 0.0, 0.0
+    amax = maximum(abs, mu); amax > 0 || return 0.0, 0.0
+    amin = amax; for k in 1:r; a = abs(mu[k]); a > 1e-12 * amax && a < amin && (amin = a); end
+    le = -real(lD) / 2 + g02 * real(cf)             # log |E z| of the node
+    worst = 0.0; lphi = -Inf
+    u = 0.25 / amax; top = 64 / amin; n = 0
+    while true
+        n += 1; last = u >= top || n >= 14
+        last && (u = max(u, top) * 1e3)
+        s = complex(0.0, isodd(n) ? u : -u)
+        Pv = C[r+1]; for m in r:-1:1; Pv = muladd(Pv, s, C[m]); end
+        Nv = Nc[r]; for m in r-1:-1:1; Nv = muladd(Nv, s, Nc[m]); end
+        X = s * Nv / Pv; E1 = fixE1(fx, s, Bf)
+        lp = le - log(abs(Pv)) / 2
+        e = g02 * abs(X - E1) * exp(min(lp + g02 * real(E1), 0.0))
+        (e > worst || isnan(e)) && (worst = e)
+        la = lp + g02 * real(X)                       # log |phi(s)| from the coefficients
+        (la > lphi || isnan(la)) && (lphi = la)
+        last && break
+        u *= 4
+    end
+    worst, lphi
 end
 
 # the engine's model without its check of c against gen_cmax (`startmodel` refuses above; NOCMAX[] = true: build it anyway).
@@ -292,29 +333,35 @@ function parab2(D, c = 0.0; c0::Real = 0.0, start::Symbol = :zero, gamma0::Real 
     PQ2(G.edges, G.kone, G.z, G.E, G.LE, G.C, G.N, G.r, g02, lam, Float64(c0), G.Rt, G.mumax, G.taum, G.nint, G.ndirect,
         Any[nothing, nothing], nothing, D, c, vol === nothing ? Base.structdiff(kw, (; vol = 0)) : kw, [(t2 - t0) / 1e9, 0.0],
         gsub == 1 ? XW : gsub == 2 ? XW2 : extweights(gsub, DEXT), gsub, VM === nothing ? max(Float64(c), 0.0) : 0.0,
-        sqrt(G.taum), G.fslot, G.fz, G.fE, G.fC, G.fN, 0, G.mu0, Float64(minimum(c)) * max(1.0, g02), pk...)
+        sqrt(G.taum), G.fslot, G.fz, G.fE, G.fC, G.fN, 0, G.mu0, Float64(minimum(c)) * max(1.0, g02), pk..., G.chk, G.lphi)
 end
 
-"the data at the nodes zs[js] from the engine, into lD, Cz, Nz, cfz (threaded)"
-function direct!(lD, Cz, Nz, cfz, zs, js, Mo, cc, r, fixed, Ws, Bfs)
+"""the data at the nodes zs[js] from the engine, into lD, Cz, Nz, cfz (threaded); the nodes' checks (`expchk`) raise
+ck[1] (the exponent) and ck[2] (log of the modulus), a NaN staying"""
+function direct!(lD, Cz, Nz, cfz, zs, js, Mo, cc, r, fixed, Ws, Bfs, ck::Vector{Float64})
     nt = length(Ws)
+    up(a, b) = (isnan(a) || isnan(b)) ? NaN : max(a, b)
     if nt == 1 || length(js) < 16nt                  # (the task overhead of @threads, 20 to 40 us, is not worth it)
         for j in js
             d = nodedata(Mo, cc, zs[j]^2, Ws[1], r, fixed, Bfs[1])
             lD[j] = d[1]; cfz[j] = d[4]
             for m in 1:r+1; Cz[m, j] = d[2][m]; end
             for m in 1:r; Nz[m, j] = d[3][m]; end
+            fixed && (ck[1] = up(ck[1], d[5]); ck[2] = up(ck[2], d[6]))
         end
         return nothing
     end
+    cks = zeros(2, nt)
     Threads.@threads for ch in 1:nt
         for q in ch:nt:length(js)
             j = js[q]; d = nodedata(Mo, cc, zs[j]^2, Ws[ch], r, fixed, Bfs[ch])
             lD[j] = d[1]; cfz[j] = d[4]
             for m in 1:r+1; Cz[m, j] = d[2][m]; end
             for m in 1:r; Nz[m, j] = d[3][m]; end
+            fixed && (cks[1, ch] = up(cks[1, ch], d[5]); cks[2, ch] = up(cks[2, ch], d[6]))
         end
     end
+    fixed && for ch in 1:nt; ck[1] = up(ck[1], cks[1, ch]); ck[2] = up(ck[2], cks[2, ch]); end
     nothing
 end
 
@@ -380,13 +427,13 @@ function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Flo
     end
     lD = Vector{ComplexF64}(undef, nG); Cz = Matrix{ComplexF64}(undef, r + 1, nG); Nz = Matrix{ComplexF64}(undef, r, nG); cfz = Vector{ComplexF64}(undef, nG)
     ji = [j for j in 1:nG if zs[j]^2 <= taum]; jd = [j for j in 1:nG if zs[j]^2 > taum]
-    nint = 0
+    nint = 0; ck = [0.0, 0.0]                       # the nodes' checks (`expchk`): the exponent, log of the modulus
     fp = Int[]; fz = Float64[]; fE = ComplexF64[]; fC = zeros(ComplexF64, r + 1, 0); fN = zeros(ComplexF64, r, 0)
     if taum > 0
         tn = [taum * (1 - cos(pi * (k - 0.5) / ntau)) / 2 for k in 1:ntau]       # increasing
         tz = sqrt.(tn); Lv = Vector{ComplexF64}(undef, ntau); Cv = Matrix{ComplexF64}(undef, r + 1, ntau)
         Nv = Matrix{ComplexF64}(undef, r, ntau); cfv = Vector{ComplexF64}(undef, ntau)
-        direct!(Lv, Cv, Nv, cfv, tz, 1:ntau, Mo, cc, r, fixed, Ws, Bfs)
+        direct!(Lv, Cv, Nv, cfv, tz, 1:ntau, Mo, cc, r, fixed, Ws, Bfs, ck)
         unwrap!(Lv, 0.0)                             # (from D_V(0) = 1)
         bw = [(-1)^k * sin(pi * (k - 0.5) / ntau) for k in 1:ntau]
         tauinterp!(lD, Cz, Nz, cfz, zs, ji, tn, bw, Lv, Cv, Nv, cfv, r)
@@ -405,7 +452,7 @@ function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Flo
     end
     fslot = zeros(Int, length(edges) + 400)
     for k in eachindex(fp); fslot[fp[k]] = k; end
-    direct!(lD, Cz, Nz, cfz, zs, jd, Mo, cc, r, fixed, Ws, Bfs)
+    direct!(lD, Cz, Nz, cfz, zs, jd, Mo, cc, r, fixed, Ws, Bfs, ck)
     ndirect = length(jd)
     prev = unwrap!(lD, 0.0)
     # the panels above z_g, one at a time: ratio <= ratio_up, the phase of D_V^{-1/2} below phmax a panel
@@ -419,7 +466,7 @@ function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Flo
         h = min(zlo * (ratio_up - 1), phmax / rate)
         zhi = zlo + h
         for g in 1:NG; zn[g] = (zlo + zhi) / 2 + h / 2 * GX[g]; end
-        direct!(lb, cb, nb, fb, zn, 1:NG, Mo, cc, r, fixed, Ws, Bfs)
+        direct!(lb, cb, nb, fb, zn, 1:NG, Mo, cc, r, fixed, Ws, Bfs, ck)
         ndirect += NG
         prev = unwrap!(lb, prev)
         append!(zz, zn); append!(LL, lb); append!(CF, fb); push!(Cl, copy(cb)); push!(Nl, copy(nb))
@@ -431,7 +478,7 @@ function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Flo
     CC = reduce(hcat, Cl); NN = reduce(hcat, Nl)
     LEv = [-LL[k] / 2 + g02 * CF[k] for k in eachindex(zz)]
     E = [exp(LEv[k]) / zz[k] for k in eachindex(zz)]
-    (; edges, kone, z = zz, E, LE = LEv, C = CC, N = NN, r, Rt, mumax, taum, nint, ndirect, fslot, fz, fE, fC, fN, mu0 = ComplexF64.(p1[3]))
+    (; edges, kone, z = zz, E, LE = LEv, C = CC, N = NN, r, Rt, mumax, taum, nint, ndirect, fslot, fz, fE, fC, fN, mu0 = ComplexF64.(p1[3]), chk = ck[1], lphi = ck[2])
 end
 
 # ------------------------------------------------------------------ Psi and its derivative ------------------------
@@ -2679,10 +2726,26 @@ TURNENG[] = false lets the formula take that side as well (a check)"""
 const TURNENG = Ref(false)
 engside(Q::PQ2, q::Float64) = TURNENG[] && Q.c0 > 0 && q < 0
 
-"""has the table of q's side left Psi unresolved beyond UNRESMAX (a fixed start with |c gamma0| above about 30)?  Then the
-engine is called (counted)"""
+"""the guard: has the table of q's side left Psi unresolved beyond UNRESMAX (a fixed start with |c gamma0| above about
+30), or, with a fixed start, has a node's exponent from the stored coefficients differed from the linear system's by
+more than CHKMAX, or the transform's modulus from them exceeded one by more than PHIMAX (`expchk`)?  Then the engine is
+called (counted).  The first measures the smoothness of the table and does not see an error of the transform that varies
+smoothly (a fixed start with two breaks or more until 19 December 2026: errors of order one in F at an indicator of
+zero); the other two look at the transform itself, at the set-up of the law."""
 const UNRESMAX = Ref(5e-9)                       # (1e-7 before round 3: linear trend, c = -40, g0 = 3 had 3.6e-8 and F off by 1e-8)
-unresolved(Q::PQ2, q::Float64) = (T = Q.tabs[side(q) > 0 ? 1 : 2]; T !== nothing && !(T.unres <= UNRESMAX[]))   # (NaN trips it)
+const CHKMAX = Ref(1e-9)                         # (624 laws with a fixed start, c from -30 to 4, up to eight breaks: 1.5e-11 at most;
+                                                 # the ten laws that were wrong until 19 December 2026 by the old rule: 3.9e-8 to 3.4e-3)
+const PHIMAX = Ref(1e-8)                         # (the weaker check: above one in three of those ten laws only)
+nodesok(Q::PQ2) = Q.chk <= CHKMAX[] && Q.lphi <= PHIMAX[]                                             # (NaN trips it)
+unresolved(Q::PQ2, q::Float64) = (T = Q.tabs[side(q) > 0 ? 1 : 2]; !nodesok(Q) || (T !== nothing && !(T.unres <= UNRESMAX[])))
+"which of the guard's checks failed (for the warning)"
+function guardwhy(Q::PQ2)
+    w = String[]
+    any(T -> T !== nothing && !(T.unres <= UNRESMAX[]), Q.tabs) && push!(w, "leaves its table unresolved")
+    Q.chk <= CHKMAX[] || push!(w, "does not reproduce the fixed start's exponent at its nodes")
+    Q.lphi <= PHIMAX[] || push!(w, "has a transform of modulus above one")
+    isempty(w) ? "does not pass its checks" : join(w, " and ")
+end
 
 """the case string of the package's classical cases ("DK", "DU", "DT"; "SK", "SU", "ST" for the stationary start; a fixed
 start through g0) when the design is one of them, without GLS detrending or a variance path; else nothing"""
@@ -2704,9 +2767,19 @@ function handval(Q::PQ2, q::Float64, kind::Int)
             err isa ArgumentError || rethrow()
         end
     end
-    v = (kind == 1 ? dist_cdf_old : dist_pdf_old)(Q.D, [q], Q.c; Q.kw...)[1]
-    handwarn(Q, "the general engine's inversion on paths" * (Q.kw.start == :fixed && Q.c isa Real && Q.c > 0 ?
+    eng = "the general engine's inversion on paths"
+    # (the inversion on paths can fail where the formula's guard trips: a singular system in its tracking of the roots, or
+    # NaN; then there is no value, and the warning says so instead of an exception from inside the engine)
+    v = try
+        (kind == 1 ? dist_cdf_old : dist_pdf_old)(Q.D, [q], Q.c; Q.kw...)[1]
+    catch err
+        err isa SingularException || rethrow()
+        NaN
+    end
+    handwarn(Q, eng * (Q.kw.start == :fixed && Q.c isa Real && Q.c > 0 ?
              " (documented to 3.2e-6 only for a fixed start above the unit root)" : ""), cas)
+    isnan(v) && @warn("the t-ratio's distribution, $(Q.D.name), c = $(Q.c), x = $q: $eng returns no value here either; NaN is returned",
+                      maxlog = 1, _id = hash((Q.D.name, Q.c, Q.c0, Q.kw.start, Q.kw.gamma0, :nan)))
     v
 end
 handcdf(Q::PQ2, q::Float64) = handval(Q, q, 1)
@@ -2714,7 +2787,7 @@ handpdf(Q::PQ2, q::Float64) = handval(Q, q, 2)
 function handwarn(Q::PQ2, eng::String, cas)
     @warn("the t-ratio's distribution, $(Q.D.name)" * (cas === nothing ? "" : " (case $cas)") * ", c = $(Q.c)" *
           (Q.c0 != 0 ? ", c0 = $(Q.c0)" : "") * (Q.kw.start == :zero ? "" : ", start = :$(Q.kw.start)") *
-          (Q.kw.start == :fixed ? ", gamma0 = $(Q.kw.gamma0)" : "") * ": the formula along parabolas leaves its table unresolved " *
+          (Q.kw.start == :fixed ? ", gamma0 = $(Q.kw.gamma0)" : "") * ": the formula along parabolas $(guardwhy(Q)) " *
           "here, and values are taken from $eng", maxlog = 1, _id = hash((Q.D.name, Q.c, Q.c0, Q.kw.start, Q.kw.gamma0, eng)))
     nothing
 end
@@ -3349,13 +3422,17 @@ function par_quantile(fn::String, D::Determ, p::Real, c; x0 = nothing, tol = not
         Q = par_law(D, c, Float64(c0), start, Float64(gamma0), gls, vol)
         DFPar.pquantile(Q, p; x0, tol)
     end::Float64
-    verified && par_verify(fn, 1, [Float64(p)], D, [q], c, Float64(c0), start, Float64(gamma0), gls, vol, Float64(vtol), kw)
+    (verified && !par_verify(fn, 1, [Float64(p)], D, [q], c, Float64(c0), start, Float64(gamma0), gls, vol, Float64(vtol), kw)) && return NaN
     q
 end
 """verified = true: the values v (which = 1 the distribution function, 2 the density) at xs a second time by the old
 checked evaluation: the classical engine with verified = true for a classical case without vol, the general engine's
-checked inversion (verified = true) otherwise; a warning where the two differ by more than vtol (the density relative to
-max(1, f)); where the old engines refuse, an ArgumentError"""
+checked inversion (verified = true) otherwise.  Where the two differ by more than vtol (the density relative to
+max(1, f)), or the second evaluation has no value (NaN), the value is not verified: v is set to NaN there, and a warning
+names the largest difference with both values.  (Until 19 December 2026 the formula's value was returned with the
+warning; in the laws with a fixed start and two breaks or more that were wrong then, it was the wrong one of the two.
+Neither value is the checked one when they differ, so none is returned; a larger vtol accepts a looser agreement.)
+Where the old engines refuse the case, or fail in it, an ArgumentError.  Returns whether every value was verified."""
 function par_verify(fn::String, which::Int, v::Vector{Float64}, D::Determ, xs::Vector{Float64}, c, c0::Float64, start::Symbol,
                     gamma0::Float64, gls, vol, vtol::Float64, kw)
     cas = (vol === nothing && c isa Real) ? DFPar.TOP.classical_case(D, start, gls) : nothing
@@ -3368,12 +3445,25 @@ function par_verify(fn::String, which::Int, v::Vector{Float64}, D::Determ, xs::V
             (which == 1 ? dist_cdf_old : dist_pdf_old)(D, xs, c; c0, start, gamma0, gls, vol, verified = true, vtol, kw...)
         end
     catch err
+        err isa SingularException &&
+            throw(ArgumentError("$fn: verified = true: the second evaluation of this case failed ($eng: a singular system)"))
         err isa ArgumentError || rethrow()
         throw(ArgumentError("$fn: verified = true: there is no second evaluation of this case (the old engines refuse it: $(sprint(showerror, err)))"))
     end
     d = [abs(v[k] - w[k]) / (which == 2 ? max(1.0, abs(w[k])) : 1.0) for k in eachindex(v)]
-    k = argmax(d)
-    d[k] > vtol && @warn("$fn, verified = true: the formula along parabolas and $eng differ by $(d[k]) at x = $(xs[k]) " *
-                         "($(v[k]) and $(w[k])), more than vtol = $vtol; the formula's value is returned")
-    nothing
+    # (the finite arguments, and not the density's infinite value at x*, as the C and MATLAB engines: those stay as they are)
+    bad = [isfinite(xs[k]) && !(which == 2 && isinf(v[k])) && !(d[k] <= vtol) for k in eachindex(v)]
+    any(bad) || return true
+    nn = count(k -> bad[k] && isnan(w[k]) && !isnan(v[k]), eachindex(v))
+    kb = [k for k in eachindex(v) if bad[k] && !isnan(d[k])]
+    if !isempty(kb)
+        k = kb[argmax(d[kb])]
+        @warn("$fn, verified = true: the formula along parabolas and $eng differ by $(d[k]) at x = $(xs[k]) " *
+              "($(v[k]) and $(w[k])), more than vtol = $vtol; NaN is returned at the $(length(kb)) argument" * (length(kb) == 1 ? "" : "s") *
+              " where they differ by more")
+    end
+    nn > 0 && @warn("$fn, verified = true: $eng has no value at $nn argument" * (nn == 1 ? "" : "s") *
+                    " (the first: x = $(xs[findfirst(k -> bad[k] && isnan(w[k]) && !isnan(v[k]), eachindex(v))])); NaN is returned there")
+    for k in eachindex(v); bad[k] && (v[k] = NaN); end
+    false
 end
