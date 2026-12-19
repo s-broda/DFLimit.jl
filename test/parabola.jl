@@ -401,9 +401,12 @@ errp(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprin
         # one.  With a fixed start each node now compares the exponent from its stored coefficients with the linear
         # system's (`expchk`; Q.chk, at most 1.5e-11 in 624 laws) and looks at the transform's modulus (Q.lphi).  With the
         # numerator from the one circle again (NCIRC[] = false) the laws above read 3.9e-8 to 3.4e-3: the guard trips, a
-        # warning names the reason and the old engine's value is returned.  With the node checks switched off as well
-        # (the engine before 19 December 2026), verified = true no longer returns the formula's wrong value: NaN and a
-        # warning with both values
+        # warning names the reason and the old engine's value is returned.  What the one circle returns with the node
+        # checks off depends on the rounding of the machine (at the argument below wrong by 4e-4 on one, by 3e-9 to order
+        # one in the C engine, and on GitHub's machines the guard trips for another reason), so that nothing is tested on
+        # it; the check itself read 5e-8 to 9e-8 on all the machines tried.  The guard's wiring is tested
+        # with the shipped rule and a threshold of zero, and verified = true with a tolerance that cannot be met: NaN and a
+        # warning with both values, where the formula's value was returned until 19 December 2026
         PD = DP.DFPar
         A3 = perron(:A, [0.05, 0.5, 0.95]); kw = (; c0 = 2.99, start = :fixed, gamma0 = 2.0); Fr = 0.013386465893
         Q = PD.parab2(A3, 2.99; kw...)
@@ -415,19 +418,19 @@ errp(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprin
         try
             PD.NCIRC[] = false; DP.par_clear!()
             Qb = PD.parab2(A3, 2.99; kw...)
-            @test Qb.chk > 1e-8 && !PD.nodesok(Qb)
+            @test !PD.nodesok(Qb)
             F = @test_logs (:warn, r"does not reproduce the fixed start's exponent at its nodes") match_mode = :any dist_cdf(A3, [-2.455], 2.99; kw...)
             @test abs(F[1] - Fr) < 1e-6                                              # (the inversion on paths)
-            PD.CHKMAX[] = Inf; PD.PHIMAX[] = Inf; DP.par_clear!()
-            F = @test_logs min_level = Logging.Warn dist_cdf(A3, [-2.455], 2.99; kw...)
-            @test abs(F[1] - Fr) > 1e-4                                              # (as it was: wrong, no warning)
-            F = @test_logs (:warn, r"differ by .* NaN is returned at the 1 argument") dist_cdf(A3, [-2.455, NaN], 2.99; kw..., verified = true)
-            @test all(isnan, F)
-            q = @test_logs (:warn, r"NaN is returned") match_mode = :any dist_quantile(A3, 0.0134, 2.99; kw..., verified = true)
-            @test isnan(q)
+            PD.NCIRC[] = true; PD.CHKMAX[] = 0.0; DP.par_clear!()                    # (the shipped rule, a threshold of zero)
+            F = @test_logs (:warn, r"does not reproduce the fixed start's exponent at its nodes") match_mode = :any dist_cdf(A3, [-2.455], 2.99; kw...)
+            @test abs(F[1] - Fr) < 1e-6
         finally
             PD.NCIRC[] = true; PD.CHKMAX[] = 1e-9; PD.PHIMAX[] = 1e-8; DP.par_clear!()
         end
+        F = @test_logs (:warn, r"differ by .* NaN is returned at the 1 argument") match_mode = :any dist_cdf(A3, [-2.455, NaN], 2.99; kw..., verified = true, vtol = 1e-30)
+        @test all(isnan, F)
+        q = @test_logs (:warn, r"NaN is returned") match_mode = :any dist_quantile(A3, 0.0134, 2.99; kw..., verified = true, vtol = 1e-30)
+        @test isnan(q)
         F = @test_logs min_level = Logging.Warn dist_cdf(A3, [-2.455, NaN], 2.99; kw..., verified = true)   # (agreeing: the formula's value)
         @test abs(F[1] - Fr) < 1e-10 && isnan(F[2])
     end
