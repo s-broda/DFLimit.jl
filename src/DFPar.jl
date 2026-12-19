@@ -195,6 +195,49 @@ function nodedata(Mo, cc::Float64, tau::Float64, W, r::Int, fixed::Bool, Bf::Mat
             for jj in 0:r-1; acc += vals[jj+1] * cis(-2pi * (jj + 0.5) * m / r); end
             Nc[m+1] = acc / (r * rs^m)
         end
+        # The coefficients of N from more than one circle.  N = P E1/s is a polynomial of degree r - 1, and its values on
+        # a circle of any radius R give all its coefficients, the m-th with the absolute error e(R)/R^m, e(R) the error
+        # of the values there: on the one circle inside the poles (rs) a coefficient whose term is 1e-14 of the largest
+        # there has no digit left, and at |s| = u in the hundreds, where the stretches near u* evaluate N, those are the
+        # leading terms.  So also the circles between the moduli of consecutive poles 1/|mu_k| that are a factor 2.25
+        # apart, and one outside them all.  Each circle is sampled at M = 2r + 2 points: the Fourier coefficients of the
+        # indices r, ..., M - 1 of a polynomial of degree r - 1 vanish, so that what is found there measures e(R) (it is
+        # far above the rounding of the values where E1 itself is a difference of large terms, at and near the unit
+        # root, where N vanishes with c).  Each coefficient is taken from the circle on which e(R)/R^m is smallest.
+        M = 2r + 2
+        am = sort!([abs(mu[k]) for k in 1:r]; rev = true)
+        best = fill(Inf, r)
+        va = Vector{ComplexF64}(undef, M); fc = Vector{ComplexF64}(undef, M)
+        for k in 0:r
+            R = rs
+            if k >= 1
+                am[k] > 1e-12 || break
+                if k < r
+                    (am[k+1] > 1e-12 && am[k] / am[k+1] >= 2.25) || continue
+                    R = 1 / sqrt(am[k] * am[k+1])
+                else
+                    R = 2 / am[k]
+                end
+            end
+            for jj in 0:M-1
+                s = R * cis(2pi * (jj + 0.5) / M)
+                Ps = complex(1.0); for q in 1:r; Ps *= 1 - mu[q] * s; end
+                va[jj+1] = Ps * fixE1(fx, s, Bf) / s
+            end
+            vm = maximum(abs, va)
+            (vm > 0 && isfinite(vm)) || continue
+            eta = 8.9e-16 * vm                           # (at least the rounding of the values)
+            for m in 0:M-1
+                acc = 0.0im
+                for jj in 0:M-1; acc += va[jj+1] * cis(-2pi * (jj + 0.5) * m / M); end
+                fc[m+1] = acc / M
+                m >= r && (eta = max(eta, abs(fc[m+1])))
+            end
+            for m in 0:r-1
+                pw = R^m; e = eta / pw
+                if e < best[m+1]; best[m+1] = e; Nc[m+1] = fc[m+1] / pw; end
+            end
+        end
     elseif fixed
         cf = p[4].cf
     end
@@ -3162,9 +3205,10 @@ c0 = c against the classical engine the formula is off by 9e-11 at c = 12, 6e-10
 const PAR_CMAX = 12.0
 """the largest c with a fixed start (gamma0 != 0).  Up to c = 3 until 3 December 2026; with a fixed start's peak scaled by
 its essential singularity (`pkscale`, `pkfar`), the turn's step capped by its scale (`turncap`) and the panels summed to
-the grid's first edge above the unit root (FIXC), every law tried resolves and passes F' against f up to c = 4: ten
+the grid's first edge above the unit root (FIXC), the laws tried resolve and pass F' against f up to c = 4: ten
 designs (no terms, intercept, trends to cubic, breaks A, B, C, two breaks, a function), gamma0 from 0.5 to 5, c0 in {0,
-+-2, +-7, c - 1, c - 0.5}.  At c = 4.5
++-2, +-7, c - 1, c - 0.5}.  With two breaks or more the values could still be wrong without a warning until 19 December
+2026, when the coefficients of the start's numerator came to be taken from several circles (`nodedata`).  At c = 4.5
 and 5 a function design (sin) and breaks A and B with gamma0 = 0.5, c0 = 0 trip again, and beyond c = 5 the tables of an
 intercept fail (fixedc5_t4.txt); the old engines are no reference there"""
 const PAR_CMAX_FIXED = 4.0

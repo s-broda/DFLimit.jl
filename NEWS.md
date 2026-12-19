@@ -2,6 +2,23 @@
 
 ## 0.6.0 (unreleased)
 
+### A fixed start with two breaks or more: wrong values without a warning (19 December 2026)
+
+- With a fixed start (`gamma0` not zero) and a design with two breaks or more, `dist_cdf`, `dist_pdf` and
+  `dist_quantile` could return wrong values without a warning. With two or three breaks the errors sit in a window
+  above the unit root, c from about 3 to 4: for model A with breaks at 0.05, 0.5 and 0.95, c = c0 = 2.99 and a start
+  of 2, F(-2.455) came out as 0.01380 where it is 0.01339, and the density as 0.0243 where it is 0.0342 (in the C
+  engine the same law was wrong by order one). With four breaks or more they also occur at and below the unit root,
+  there in the upper part of the distribution and small (with six breaks up to 1e-6 in F and 2.5e-4 in f in the
+  examples found), so that they looked plausible.
+- The cause: the coefficients of the numerator of the fixed start's exponent were interpolated on one circle inside
+  the poles, where the leading ones are lost to rounding, and the formula along parabolas uses them at arguments in
+  the hundreds. `nodedata` (`src/DFPar.jl`) now samples several circles and takes each coefficient from the one on
+  which its measured error is smallest. The guard did not see the error, since it measures the smoothness of the
+  table. Found and repaired by Raymond Kan.
+- Laws with a zero or a stationary start do not change. The other laws with a fixed start change by less than 1e-10.
+- A test set with ten such values (`test/parabola.jl`): the tests passed with the error before, and fail with it now.
+
 ### Where a design jumps (14 and 15 December 2026)
 
 - `jumps(D)` returns the break points at which a design jumps (a shift in the level; not a joined change of slope, not

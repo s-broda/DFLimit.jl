@@ -367,6 +367,35 @@ errp(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprin
             @test t < 60 && Q.neng == 0 && maximum(abs, F .- Ff) < 1e-10 && maximum(abs.(fdd .- f) ./ f) < 1e-6
         end
     end
+    @testset "a fixed start with two breaks or more: the numerator's coefficients from several circles" begin
+        # Raymond Kan's laws of 19 December 2026.  nodedata took the coefficients of the polynomial N of the fixed start's
+        # exponent from one circle inside the poles, where the leading ones are lost to rounding, and the formula uses N at
+        # |s| in the hundreds: values of F and f wrong by up to order one above the unit root with two or three breaks, by
+        # 1e-7 to 4e-5 at and below it with more, most of them without a warning.  The values are his (the C engine with
+        # the change); the inversion on paths agrees with them to 2e-12.  No warning, nothing handed to the old engines,
+        # and in the first law F increases and f is positive across the points where they were not
+        PD = DP.DFPar
+        A3 = perron(:A, [0.05, 0.5, 0.95]); six = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3]
+        for (D, c, c0, g0, x, Fr, fr) in ((A3, 2.99, 2.99, 2.0, -2.6, 0.009160871806, 0.024555127310),
+                                          (A3, 2.99, 2.99, 2.0, -2.455, 0.013386465893, 0.034155343364),
+                                          (A3, 2.99, 2.99, 2.0, -2.0, 0.039027208835, 0.084057271266),
+                                          (A3, 3.0, 3.0, 2.0, -2.455, 0.013291136217, 0.033945290826),
+                                          (A3, 2.99, 1.0, 2.0, -1.41, 0.000031177921, 0.000069599602),
+                                          (perron(:A, [0.25, 0.5, 0.75]), 3.37, 3.37, 1.0, -2.5, 0.029076575833, 0.052937903115),
+                                          (perron(:A, [0.3, 0.7]), 3.95, 3.95, 1.0, -2.9, 0.005450903984, 0.012391518473),
+                                          (perron(:B, [0.05, 0.1, 0.15]), -1.0, 0.0, 2.0, 0.0, 0.998174914505, 0.006131248109),
+                                          (perron(:A, six), 0.0, 0.0, 2.0, -1.0, 0.985473023194, 0.038003474465),
+                                          (perron(:C, six), -5.0, 0.0, 2.0, -0.3, 0.999680709498, 0.001280423856))
+            kw = (; c0, start = :fixed, gamma0 = g0)
+            F = @test_logs min_level = Logging.Warn dist_cdf(D, [x], c; kw...)
+            f = @test_logs min_level = Logging.Warn dist_pdf(D, [x], c; kw...)
+            @test abs(F[1] - Fr) < 1e-10 && abs(f[1] - fr) < 1e-10
+            @test PD.parab2(D, c; kw...).neng == 0
+        end
+        xs = collect(range(-3.4, -1.8, length = 41))
+        F = dist_cdf(A3, xs, 2.99; c0 = 2.99, start = :fixed, gamma0 = 2.0); f = dist_pdf(A3, xs, 2.99; c0 = 2.99, start = :fixed, gamma0 = 2.0)
+        @test all(diff(F) .> 0) && all(f .> 0) && 0 < F[1] < 2e-3 && 0.05 < F[end] < 0.07
+    end
     @testset "a vector of arguments over the threads: the scalar calls" begin
         xs = collect(range(-4.0, 1.0, length = 200))
         for (D, c, kw) in ((trend(0), -5.0, (;)), (trend(-1), 0.0, (; c0 = 2.0)), (trend(1), -10.0, (; start = :stationary)))
