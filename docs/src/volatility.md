@@ -9,9 +9,8 @@ of the process dJ = c(r) J dr + omega(r) dW, J(0) = 0, with omega scaled so that
 variance estimate converges to the average of omega^2, and the statistic does not depend on the scale of omega).
 
 The variants of the engine carry over to the regimes: GLS detrending (`gls = cbar`), the statistic that detrends first
-(`detrend_first`), and a stationary initial observation (`start = :stationary`). Neither the detrending nor the variance
-estimate uses the variance path; the regimes change the law of the path alone. For a fixed initial observation the
-transform is computed and the distribution is not (below).
+(`detrend_first`), and a stationary or fixed initial observation (`start`). Neither the detrending nor the variance
+estimate uses the variance path; the regimes change the law of the path alone.
 
 ## The transform
 
@@ -49,24 +48,31 @@ design, and the law of the path enters as above, through the exponent, Gamma and
 has rank one, one positive root, as at a constant variance.
 
 A normal start, J(0) centred normal with variance v0 and independent of W, makes J(0) one more functional. With h the
-mean of the functionals under the tilted process started at one, the covariance of (ell, J(0)) is [Sigma + v0 h h', v0 h;
-v0 h', v0], the matrices are those of the engine's stationary start (A bordered by b/2 and -1/2, B by zeros), and Gamma
-gains -g_1 at the start. `start = :stationary` is the stationary start of the first regime, v0 = omega_1^2/(-2 c_1), which
-needs c < 0 there.
+mean of the functionals under the tilted process started at one, the covariance of (ell, J(0)) is [Sigma + v0 h h', v0
+h; v0 h', v0], the matrices are those of the engine's stationary start (A bordered by b/2 and -1/2, B by zeros; with
+GLS detrending those of `DFLimit.DFDet.model_gls_stat`), and Gamma gains -g_1 at the start. `start = :stationary` is
+the stationary start of the first regime, v0 = omega_1^2/(-2 c_1), which needs c < 0 there.
 
 A fixed start J(0) = gamma0 shifts the mean of the functionals to gamma0 h, and log M = log M_0 + gamma0^2 Q(s,t) with M_0
 the transform of the zero start and Q the exponent of the engine's fixed start at the tilt t B + Gamma, with g_1 in place
 of gamma. J(0) is in the units of the path, whose innovation variance averages one over the sample: y_0 = gamma0 sigma
 sqrt(n) with sigma^2 the average innovation variance. A normal start is the average of the fixed one over gamma0, D_N =
-D_0 (1 - 2 v0 Q), which the tests use in both directions. The exponent is `DFLimit.DFDet.vol_qf`. The distribution with a
-fixed start is not computed under regimes, and `dist_cdf`, `dist_pdf`, `dist_quantile` and the classical functions raise
-an `ArgumentError` for `start = :fixed` with a nonzero `gamma0` and more than one regime: the engine lays the paths of a
-fixed start by rules made for a constant variance and persistence, and under regimes they lose accuracy or fail for starts
-of moderate size (the start counts in the units of the first regime's standard deviation; with an intercept and a
-persistence that changes, or far from the unit root, no angle of the outer contour gave a value in November 2026).
+D_0 (1 - 2 v0 Q), which the tests use in both directions. The exponent is `DFLimit.DFDet.vol_qf`.
 
-A start is combined with least squares detrending in the one-step regression, as in the engine: with GLS detrending or
-with the statistic that detrends first the limit is derived for a zero start, and a start raises an `ArgumentError`.
+The distribution with a fixed start under regimes is computed by the formula along parabolas alone (`dist_cdf`,
+`dist_pdf`, `dist_quantile` and the classical functions). The inversion on paths does not compute it: its paths are
+laid by rules made for a constant variance and persistence, and under regimes they lose accuracy or fail for starts of
+moderate size, so that `verified = true`, which has no second evaluation then, raises an `ArgumentError`. The start
+counts in the units of the first regime's standard deviation. The largest |c| times |gamma0|/omega_1 may be at most
+500 (`DFLimit.DFDet.VOL_FIXED_CG`; an `ArgumentError` beyond): up to there every value that passed the formula's
+guards was within 1e-5 of that on a finer grid, monotone and in [0, 1], over six designs, six variance paths and
+starts from 0.5 to 6 (`dev/paper-parity/check_fixed_vol.txt`), and averages over a normal gamma0 agree with the
+stationary start. Where a guard trips, as for d(r) = 1 + r with c = 0 in the first regime and c0 not zero, the value
+is NaN, with a warning. The model is the one with a functional per date at any number of regimes, so that a path with
+very many regimes is slow with a fixed start.
+
+The stationary and the fixed start are available for each of the three statistics: the one-step regression, the
+statistic that detrends first and GLS detrending (for the designs for which the engine has them without `vol`).
 
 ## Calls
 
@@ -76,6 +82,7 @@ with the statistic that detrends first the limit is derived for a zero start, an
 | `variance_profile(y, D; lags, residuals = :null)` | the variance path estimated from the series y for the design D, one regime per observation ([An estimated variance path](@ref)) |
 | `dist_cdf(D, xs, c; vol)`, `dist_pdf`, `dist_quantile(D, p, c; vol)` | the t-ratio of any design D under the regimes |
 | the same with `gls = cbar` | GLS detrending at 1 + cbar/n |
+| the same with `gls = cbar` and `weight_first(D)` | GLS detrending with the first observation weighted as under a stationary start (Elliott 1999) |
 | the same with `detrend_first(D)` | the statistic that detrends first |
 | the same with `start = :stationary` | the stationary start of the first regime, J(0) ~ N(0, omega_1^2/(-2 c_1)) |
 | `ltratio_cdf(x, cas_or_D, c; vol)`, `ltratio_pdf`, `ltratio_icdf` | the same through the classical functions (a case string or a design; `"SU"`, `"ST"` the stationary start, `"DG"` GLS detrending) |
@@ -83,8 +90,8 @@ with the statistic that detrends first the limit is derived for a zero start, an
 
 The local-to-unity parameter c is a number, or a vector with one value per regime (changing persistence); c0, the local
 null value of the t-ratio, is a number as always. A volatility path with one regime and a scalar c is the engine itself.
-The extension covers least squares detrending with a zero or a stationary start, and with a zero start GLS detrending and
-the statistic that detrends first, every c at most 0 (above the unit root it is
+The extension covers the one-step regression, GLS detrending and the statistic that detrends first, each with a zero, a
+stationary or a fixed start, every c at most 0 (above the unit root it is
 not implemented) and at least -480, and the inversion on paths (`method = :auto` or `:paths`; the line integral is not
 derived for this transform). `verified = true` is the engine's checked computation, with the variant contours built for
 the regimes.

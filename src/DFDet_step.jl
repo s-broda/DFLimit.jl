@@ -99,8 +99,8 @@ dense_la(::StepModel) = true
 start_phi(::StepModel) = VOL_PHI
 
 function step_model_(D::Determ, V::VolPath, cr::Vector{Float64}, start::Symbol, gls)
-    P = prep_cached(D, gls)
-    Mi = model(P, start, 0.0)                # (refuses a start with GLS detrending or with the statistic that detrends first)
+    Mi = model(prep_cached(D, gls), start, 0.0)
+    P = Mi.P                                 # (`vol_model_`)
     bd = copy(V.lam)
     for x in P.br; any(b -> abs(b - x) < 1e-12, bd) || push!(bd, x); end
     sort!(bd); n = length(bd) - 1
@@ -118,16 +118,7 @@ function step_model_(D::Determ, V::VolPath, cr::Vector{Float64}, start::Symbol, 
         v0 = om2[1] / (-2 * c[1])
         (isfinite(v0) && v0 > 0) || throw(ArgumentError("the stationary start of the first regime needs c < 0 there"))
         N = P.N + 1
-        A = zeros(N, N); B = zeros(N, N)
-        A[1:P.N, 1:P.N] .= P.A; B[1:P.N, 1:P.N] .= P.B
-        for i in 1:P.N; A[i, N] = P.b[i] / 2; A[N, i] = P.b[i] / 2; end
-        A[N, N] = -0.5
-        Ae = eigen(Symmetric(A))
-        keep = abs.(Ae.values) .> 1e-10 * maximum(abs, Ae.values)
-        Dv = Ae.values[keep]; Lv = Ae.vectors[:, keep]
-        (length(Dv), count(>(0), Dv), count(<(0), Dv)) == (Mi.r, Mi.rp, Mi.rm) ||
-            error("step_model: internal error: the inertia of the numerator with the start differs from that of the engine's model")
-        return StepModel(D, P, Mi, V, cr, l, om2, c, pc, bd[1:n], jidx, A, B, Lv, Dv, Mi.r, Mi.rp, Mi.rm, :stationary, 0.0, N, v0, C1)
+        return StepModel(D, P, Mi, V, cr, l, om2, c, pc, bd[1:n], jidx, Mi.A, Mi.B, Mi.L, Mi.Dv, Mi.r, Mi.rp, Mi.rm, :stationary, 0.0, N, v0, C1)
     end
     Mi.start == :zero || throw(ArgumentError("step_model: the start must be :zero or :stationary"))
     StepModel(D, P, Mi, V, cr, l, om2, c, pc, bd[1:n], jidx, copy(P.A), copy(P.B), copy(P.L), copy(P.Dv), P.r, P.rp, P.rm, :zero, 0.0, P.N, 0.0, C1)
@@ -137,7 +128,7 @@ end
 
 The model by two sweeps of the design D (with `detrend_first`: the statistic that detrends first), the regimes V and the
 c of each regime, cached.  start: :zero or :stationary (a normal start with the stationary variance of the first regime,
-om_1^2/(-2 c_1)); gls = cbar: GLS detrending (zero start).  The same statistic as `vol_model` with these arguments.
+om_1^2/(-2 c_1)); gls = cbar: GLS detrending.  The same statistic as `vol_model` with these arguments.
 
 Measured in November 2026 (M4 laptop, four threads, the Treasury bill block paths of the lead paper's experiment): the
 distribution function within 2.4e-14 and the 5% point within 4e-13 of `VolModel` at 18 and 55 regimes (linear trend,

@@ -295,8 +295,8 @@ end
         @test maximum(abs, m - DX.moments(1; c = 0.0)) < 1e-9
         m, _ = dist_moments(trend(1), 0.0; gls = -13.5)
         @test abs(m[1] - (-1.650715212)) < 1e-8 && abs(m[2] - 3.207920935) < 1e-8
-        @test_throws ArgumentError dist_cdf(trend(1), xs, -5.0; gls = -13.5, start = :fixed, gamma0 = 1.0)
-        @test_throws ArgumentError dist_cdf(trend(1), xs, -5.0; gls = -13.5, start = :stationary)
+        # (the fixed and the stationary start are computed, but for a level that is present only before a break: test/glsstart.jl)
+        @test_throws ArgumentError dist_cdf(DFLimit.DFDet.Determ([0.0, 0.5, 1.0], [fill(1.0, 1, 1), fill(0.0, 1, 1)], "level"), xs, -5.0; gls = -13.5, start = :stationary)
     end
     @testset "the statistic that detrends first" begin
         # closed under differentiation: the same matrix and the same law as the one-step regression
@@ -314,8 +314,7 @@ end
             @test abs(q - cv[k]) < 1e-4
         end
         D = detrend_first(perron(:B, 0.5))
-        @test_throws ArgumentError dist_cdf(D, xs, -5.0; start = :fixed, gamma0 = 1.0)
-        @test_throws ArgumentError dist_cdf(D, xs, -5.0; start = :stationary)
+        # (the fixed and the stationary start: test/paper_parity.jl)
         @test_throws ArgumentError dist_cdf(D, xs, -5.0; gls = -13.5)
         @test_throws ArgumentError dist_moments(D, -5.0)
     end

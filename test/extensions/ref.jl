@@ -116,5 +116,5 @@ errmsg(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * spr
     @test get(counts, "vval", 0) == 20 && get(counts, "cval", 0) == 20 && get(counts, "sval", 0) == 12 && get(counts, "squant", 0) == 2
     @test get(counts, "rdval", 0) == 30 && get(counts, "rroots", 0) == 30 && get(counts, "rtstar", 0) == 10 && get(counts, "rval", 0) == 38
     @test get(counts, "rquant", 0) == 12 && get(counts, "rcase", 0) == 12 && get(counts, "rwarn", 0) == 1
-    @test length([v for v in lines if v[1] == "err"]) == 18 && !haskey(counts, "sdval")
+    @test length([v for v in lines if v[1] == "err"]) == 15 && !haskey(counts, "sdval")
 end

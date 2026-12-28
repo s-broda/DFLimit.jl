@@ -10,7 +10,7 @@
 # 2. The stationary start, which the prototype did not invert: a dummy boundary at a constant variance against the
 #    engine's stationary start; the finite-sample moment generating function of the regression with a normal start; the
 #    normal start as the average of the fixed one, at the level of the distribution function (the fixed start by the
-#    engine's paths on a steep outer contour, an internal computation: the user-level functions refuse a fixed start
+#    engine's paths on a steep outer contour, an internal computation: the user-level functions take a fixed start by the formula along parabolas
 #    under regimes); the density against the distribution function; the checked computation; the classical functions;
 #    argument errors.
 using DFLimit, Test, LinearAlgebra
@@ -189,7 +189,7 @@ end
         x = [-3.0, -2.0]
         @test ltratio_cdf(x, "SU", -5; vol = V2) == dist_cdf(trend(0), x, -5.0; vol = V2, start = :stationary)
         @test ltratio_cdf(x, "DG", -5; vol = V2) == dist_cdf(trend(1), x, -5.0; vol = V2, gls = -13.5)
-        @test occursin("fixed start (gamma0 != 0) is not computed", errmsg(() -> ltratio_cdf(x, "DU", -5; vol = V2, g0 = 0.5)))
+        @test ltratio_cdf(x, "DU", -5; vol = V2, g0 = 0.5) == dist_cdf(trend(0), x, -5.0; vol = V2, start = :fixed, gamma0 = 0.5)
         @test ltratio_pdf(x, trend(1), 0; vol = V2, gls = -10.0) == dist_pdf(trend(1), x, 0.0; vol = V2, gls = -10.0)
         @test ltratio_cdf(x, detrend_first(perron(:B, 0.4)), [0.0, -5.0]; vol = V2) == dist_cdf(detrend_first(perron(:B, 0.4)), x, [0.0, -5.0]; vol = V2)
         @test abs(ltratio_cdf(ltratio_icdf(0.05, "DG", 0; vol = V2), "DG", 0; vol = V2) - 0.05) < 1e-9
@@ -216,11 +216,10 @@ end
     end
     @testset "argument errors" begin
         x = [-2.0]
-        @test occursin("fixed start (gamma0 != 0) is not computed", errmsg(() -> dist_cdf(trend(0), x, -5.0; vol = V2, start = :fixed, gamma0 = 1.0)))
-        @test occursin("fixed start (gamma0 != 0) is not computed", errmsg(() -> dist_quantile(trend(0), 0.05, -5.0; vol = V2, start = :fixed, gamma0 = 1.0)))
-        @test occursin("zero start only", errmsg(() -> dist_cdf(trend(1), x, -5.0; vol = V2, gls = -13.5, start = :stationary)))
-        @test occursin("zero start only", errmsg(() -> dist_cdf(trend(1), x, -5.0; vol = V2, gls = -13.5, start = :fixed, gamma0 = 1.0)))
-        @test occursin("zero start only", errmsg(() -> dist_cdf(detrend_first(trend(1)), x, -5.0; vol = V2, start = :stationary)))
+        # (a fixed start by the formula along parabolas alone, not by the inversion on paths; the values: test/paper_parity.jl)
+        @test occursin("the inversion on paths does not compute the distribution with a fixed start", errmsg(() -> DD.dist_cdf_old(trend(0), x, -5.0; vol = V2, start = :fixed, gamma0 = 1.0)))
+        @test occursin("there is no second evaluation of this case", errmsg(() -> dist_cdf(trend(0), x, -5.0; vol = V2, start = :fixed, gamma0 = 1.0, verified = true)))
+        @test occursin("must be at most 500", errmsg(() -> dist_cdf(trend(0), x, -200.0; vol = V2, start = :fixed, gamma0 = 5.0)))
         @test occursin("detrends first already", errmsg(() -> dist_cdf(detrend_first(trend(1)), x, -5.0; vol = V2, gls = -13.5)))
         @test occursin("cbar < 0", errmsg(() -> dist_cdf(trend(1), x, -5.0; vol = V2, gls = 1.0)))
         @test occursin("c < 0 on the first regime", errmsg(() -> dist_cdf(trend(0), x, [0.0, -5.0]; vol = V2, start = :stationary)))

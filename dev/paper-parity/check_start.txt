@@ -1,0 +1,160 @@
+E1.  kappa of the statistic that detrends first and of the one-step regression; the largest difference between A and the matrix of the sum over the pieces, and between b and g(0)
+  no deterministic terms (DK)  kappa 0.5 (one-step 0.5)   A 0.0e+00  b 0.0e+00
+  intercept (DU)               kappa 0.0 (one-step 0.0)   A 0.0e+00  b 0.0e+00
+  linear trend (DT)            kappa 0.0 (one-step 0.0)   A 8.0e-15  b 2.8e-15
+  quadratic trend              kappa 0.0 (one-step 0.0)   A 6.9e-14  b 4.0e-14
+  r                            kappa 0.5 (one-step 0.5)   A 1.3e-15  b 3.5e-16
+  1 + r                        kappa 0.0 (one-step 0.5)   A 8.9e-16  b 1.1e-16
+  1(r <= 0.4)                  kappa 0.5 (one-step 0.5)   A 0.0e+00  b 0.0e+00
+  (r, (r - 1/2)+)              kappa 0.5 (one-step 0.5)   A 4.1e-14  b 1.0e-14
+  (1, r, (r - 0.4)+)           kappa 0.0 (one-step 0.0)   A 1.9e-14  b 1.5e-14
+  Perron model B, lambda = 0.4 kappa 0.0 (one-step 0.0)   A 1.9e-14  b 1.5e-14
+  Perron model C, lambda = 0.6 kappa 0.0 (one-step 0.0)   A 2.6e-14  b 2.0e-14
+  Perron model A, lambda = 0.4 kappa 0.0 (one-step 0.0)   A 1.0e-14  b 4.7e-15
+E2.  the exponent Q_g: the engine's against (D - D_N)/(2 v0 D), largest relative difference over real and complex points
+  intercept (DU)               cbar  -7.0: 1.6e-14, with two regimes 2.4e-14
+  intercept (DU)               cbar -13.5: 1.6e-14, with two regimes 2.4e-14
+  linear trend (DT)            cbar  -7.0: 2.7e-13, with two regimes 6.2e-14
+  linear trend (DT)            cbar -13.5: 4.4e-13, with two regimes 2.0e-14
+  1 + r                        cbar  -7.0: 4.1e-14, with two regimes 2.4e-14
+  1 + r                        cbar -13.5: 4.1e-14, with two regimes 2.4e-14
+  r                            cbar  -7.0: 7.0e-15, with two regimes 3.1e-15
+  r                            cbar -13.5: 5.9e-15, with two regimes 2.9e-15
+  (r, (r - 1/2)+)              cbar  -7.0: 3.6e-15, with two regimes 1.5e-15
+  (r, (r - 1/2)+)              cbar -13.5: 5.9e-15, with two regimes 5.8e-15
+  (1, r, (r - 0.4)+)           cbar  -7.0: 3.4e-13, with two regimes 2.6e-13
+  (1, r, (r - 0.4)+)           cbar -13.5: 1.8e-13, with two regimes 2.4e-14
+  Perron model C, lambda = 0.6 cbar  -7.0: 4.9e-13, with two regimes 1.0e-13
+  Perron model C, lambda = 0.6 cbar -13.5: 3.1e-13, with two regimes 2.8e-13
+E1, E2.  log of the exact generating function at n = 500, 1000, 2000 less the limit's, and extrapolated; cbar = -7; u_0 = 1.5 sqrt(n)
+  gls    intercept (DU)         c -1.0 (0.3, -1.0): +0.0515 +0.0276 +0.0143   +0.00009
+  gls    intercept (DU)         c -1.0 (-0.6, -3.0): +0.1019 +0.0528 +0.0268   +0.00004
+  gls    intercept (DU)         c -5.0 (0.3, -1.0): +0.2339 +0.1266 +0.0659   +0.00066
+  gls    intercept (DU)         c -5.0 (-0.6, -3.0): +0.8269 +0.4403 +0.2274   +0.00150
+  gls    linear trend (DT)      c -1.0 (0.3, -1.0): +0.0025 +0.0012 +0.0006   +0.00000
+  gls    linear trend (DT)      c -1.0 (-0.6, -3.0): +0.0051 +0.0026 +0.0013   +0.00000
+  gls    linear trend (DT)      c -5.0 (0.3, -1.0): +0.0074 +0.0038 +0.0019   +0.00000
+  gls    linear trend (DT)      c -5.0 (-0.6, -3.0): +0.0298 +0.0151 +0.0076   +0.00000
+  gls    1 + r                  c -1.0 (0.3, -1.0): +0.4044 +0.2373 +0.1293   +0.00490
+  gls    1 + r                  c -1.0 (-0.6, -3.0): +0.9162 +0.4927 +0.2554   +0.00113
+  gls    1 + r                  c -5.0 (0.3, -1.0): +1.1681 +0.6978 +0.3850   +0.02026
+  gls    1 + r                  c -5.0 (-0.6, -3.0): +5.0448 +2.9378 +1.5964   +0.06309
+  gls    r                      c -1.0 (0.3, -1.0): +0.0048 +0.0024 +0.0012   -0.00000
+  gls    r                      c -1.0 (-0.6, -3.0): +0.0030 +0.0015 +0.0007   +0.00000
+  gls    r                      c -5.0 (0.3, -1.0): +0.0077 +0.0039 +0.0019   -0.00000
+  gls    r                      c -5.0 (-0.6, -3.0): -0.0008 -0.0004 -0.0002   +0.00000
+  gls    (r, (r - 1/2)+)        c -1.0 (0.3, -1.0): +0.0048 +0.0024 +0.0012   -0.00000
+  gls    (r, (r - 1/2)+)        c -1.0 (-0.6, -3.0): +0.0020 +0.0010 +0.0005   -0.00000
+  gls    (r, (r - 1/2)+)        c -5.0 (0.3, -1.0): +0.0076 +0.0038 +0.0019   -0.00000
+  gls    (r, (r - 1/2)+)        c -5.0 (-0.6, -3.0): -0.0016 -0.0008 -0.0004   +0.00000
+  first  linear trend (DT)      c -1.0 (0.3, -1.0): +0.0005 +0.0002 +0.0001   +0.00000
+  first  linear trend (DT)      c -1.0 (-0.6, -3.0): -0.0003 -0.0001 -0.0001   +0.00000
+  first  linear trend (DT)      c -5.0 (0.3, -1.0): -0.0001 -0.0001 -0.0000   +0.00000
+  first  linear trend (DT)      c -5.0 (-0.6, -3.0): +0.0008 +0.0004 +0.0002   +0.00000
+  first  1 + r                  c -1.0 (0.3, -1.0): +0.0013 +0.0006 +0.0003   +0.00000
+  first  1 + r                  c -1.0 (-0.6, -3.0): +0.0023 +0.0011 +0.0006   +0.00000
+  first  1 + r                  c -5.0 (0.3, -1.0): +0.0052 +0.0026 +0.0013   -0.00000
+  first  1 + r                  c -5.0 (-0.6, -3.0): +0.0002 +0.0001 +0.0000   +0.00000
+  first  r                      c -1.0 (0.3, -1.0): +0.0041 +0.0020 +0.0010   +0.00000
+  first  r                      c -1.0 (-0.6, -3.0): +0.0041 +0.0021 +0.0010   +0.00000
+  first  r                      c -5.0 (0.3, -1.0): +0.0076 +0.0038 +0.0019   -0.00000
+  first  r                      c -5.0 (-0.6, -3.0): -0.0004 -0.0002 -0.0001   +0.00000
+  first  (1, r, (r - 0.4)+)     c -1.0 (0.3, -1.0): +0.0007 +0.0003 +0.0002   +0.00000
+  first  (1, r, (r - 0.4)+)     c -1.0 (-0.6, -3.0): -0.0009 -0.0004 -0.0002   +0.00000
+  first  (1, r, (r - 0.4)+)     c -5.0 (0.3, -1.0): -0.0004 -0.0002 -0.0001   +0.00000
+  first  (1, r, (r - 0.4)+)     c -5.0 (-0.6, -3.0): +0.0001 +0.0001 +0.0000   -0.00000
+E1, E2.  the default grid against a finer one, with and without regimes; |c| gamma0 |delta_0|/omega_1 at most 200, with c0 != 0 at most 50 (|c| gamma0/omega_1 at most 500 where the start is in the numerator alone)
+  gls    intercept (DU)           regimes none        49 laws,  1 stopped, others: finer grid 7.1e-12, not monotone or outside [0, 1] 1.6e-11  (c = -60.0, gamma0 = 0.5, c0 = -3.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    intercept (DU)           regimes 3, 1       102 laws, 11 stopped, others: finer grid 2.0e-10, not monotone or outside [0, 1] 3.7e-09  (c = [0.0, -10.0], gamma0 = 6.0, c0 = -3.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    intercept (DU)           regimes 1, 3        70 laws,  1 stopped, others: finer grid 5.6e-11, not monotone or outside [0, 1] 2.3e-11  (c = [-5.0, -5.0], gamma0 = 3.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    intercept (DU)           regimes 1, 2, 0.5   88 laws,  8 stopped, others: finer grid 2.2e-11, not monotone or outside [0, 1] 1.0e-08  (c = [-5.0, -12.5, -5.0], gamma0 = 1.5, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    linear trend (DT)        regimes none        49 laws,  0 stopped, others: finer grid 1.2e-11, not monotone or outside [0, 1] 4.0e-11  (c = -20.0, gamma0 = 6.0, c0 = 0.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    linear trend (DT)        regimes 3, 1       102 laws, 11 stopped, others: finer grid 1.9e-10, not monotone or outside [0, 1] 1.6e-10  (c = [0.0, -10.0], gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    linear trend (DT)        regimes 1, 3        70 laws,  0 stopped, others: finer grid 6.1e-11, not monotone or outside [0, 1] 9.2e-11  (c = [-5.0, -12.5], gamma0 = 6.0, c0 = 0.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    linear trend (DT)        regimes 1, 2, 0.5   88 laws,  4 stopped, others: finer grid 3.4e-11, not monotone or outside [0, 1] 3.2e-11  (c = [-5.0, -5.0, -5.0], gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    1 + r                    regimes none        48 laws,  2 stopped, others: finer grid 1.3e-10, not monotone or outside [0, 1] 2.9e-09  (c = -5.0, gamma0 = 6.0, c0 = -3.0); |c| gamma0/omega_1 of those stopped with c0 = 0 [15]
+      off by more than 1e-6: 1 + r regimes 3, 1 c = [-5.0, -5.0] gamma0 = 6.0 c0 = -3, |c| gamma0/omega_1 = 19: 2.8e-15 1.7e-06
+  gls    1 + r                    regimes 3, 1        92 laws,  7 stopped, others: finer grid 5.1e-11, not monotone or outside [0, 1] 1.7e-06  (c = [-5.0, -5.0], gamma0 = 6.0, c0 = -3.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    1 + r                    regimes 1, 3        57 laws,  0 stopped, others: finer grid 1.2e-11, not monotone or outside [0, 1] 2.5e-08  (c = [-20.0, -20.0], gamma0 = 0.5, c0 = -3.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    1 + r                    regimes 1, 2, 0.5   70 laws,  4 stopped, others: finer grid 7.6e-12, not monotone or outside [0, 1] 1.3e-09  (c = [-5.0, -5.0, -5.0], gamma0 = 6.0, c0 = 0.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    r                        regimes none        60 laws,  6 stopped, others: finer grid 2.4e-11, not monotone or outside [0, 1] 3.1e-11  (c = -20.0, gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 [360]
+  gls    r                        regimes 3, 1       120 laws,  6 stopped, others: finer grid 7.5e-11, not monotone or outside [0, 1] 4.7e-11  (c = [-60.0, -40.0], gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    r                        regimes 1, 3       114 laws, 16 stopped, others: finer grid 5.4e-11, not monotone or outside [0, 1] 6.4e-09  (c = [-60.0, -60.0], gamma0 = 3.0, c0 = 0.0); |c| gamma0/omega_1 of those stopped with c0 = 0 [299, 299]
+  gls    r                        regimes 1, 2, 0.5  114 laws,  9 stopped, others: finer grid 9.6e-11, not monotone or outside [0, 1] 3.3e-10  (c = [0.0, 0.0, 0.0], gamma0 = 6.0, c0 = 0.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    (r, (r - 1/2)+)          regimes none        60 laws,  3 stopped, others: finer grid 2.4e-11, not monotone or outside [0, 1] 6.6e-08  (c = 0.0, gamma0 = 6.0, c0 = 0.0); |c| gamma0/omega_1 of those stopped with c0 = 0 [360]
+  gls    (r, (r - 1/2)+)          regimes 3, 1       120 laws,  1 stopped, others: finer grid 1.9e-10, not monotone or outside [0, 1] 6.8e-11  (c = [0.0, -10.0], gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+      off by more than 1e-6: (r, (r - 1/2)+) regimes 1, 3 c = [0.0, 0.0] gamma0 = 6.0 c0 = 0, |c| gamma0/omega_1 = 0: 4.0e-13 2.5e-06
+  gls    (r, (r - 1/2)+)          regimes 1, 3       114 laws, 11 stopped, others: finer grid 5.4e-11, not monotone or outside [0, 1] 2.5e-06  (c = [0.0, 0.0], gamma0 = 6.0, c0 = 0.0); |c| gamma0/omega_1 of those stopped with c0 = 0 [299, 299]
+  gls    (r, (r - 1/2)+)          regimes 1, 2, 0.5  114 laws,  4 stopped, others: finer grid 9.6e-11, not monotone or outside [0, 1] 1.6e-07  (c = [0.0, 0.0, 0.0], gamma0 = 6.0, c0 = 0.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    Perron model C, lambda = 0.6 regimes none        49 laws,  1 stopped, others: finer grid 1.4e-11, not monotone or outside [0, 1] 3.6e-11  (c = -20.0, gamma0 = 6.0, c0 = 0.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    Perron model C, lambda = 0.6 regimes 3, 1       102 laws,  6 stopped, others: finer grid 1.9e-10, not monotone or outside [0, 1] 1.6e-10  (c = [0.0, -10.0], gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 [19, 19]
+  gls    Perron model C, lambda = 0.6 regimes 1, 3        70 laws,  0 stopped, others: finer grid 6.1e-11, not monotone or outside [0, 1] 3.3e-11  (c = [-5.0, -5.0], gamma0 = 3.0, c0 = -3.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  gls    Perron model C, lambda = 0.6 regimes 1, 2, 0.5   88 laws,  4 stopped, others: finer grid 3.8e-11, not monotone or outside [0, 1] 2.2e-10  (c = [-5.0, -5.0, -5.0], gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 [45, 45]
+  first  1 + r                    regimes none        60 laws,  1 stopped, others: finer grid 5.7e-10, not monotone or outside [0, 1] 1.3e-08  (c = -60.0, gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  first  1 + r                    regimes 3, 1       120 laws,  2 stopped, others: finer grid 1.2e-09, not monotone or outside [0, 1] 8.8e-10  (c = [-60.0, -40.0], gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+      off by more than 1e-6: 1 + r (detrended first) regimes 1, 3 c = [-20.0, -20.0] gamma0 = 6.0 c0 = 2, |c| gamma0/omega_1 = 299: 1.9e-08 3.2e-06
+      off by more than 1e-6: 1 + r (detrended first) regimes 1, 3 c = [-20.0, -20.0] gamma0 = 6.0 c0 = 2, |c| gamma0/omega_1 = 299: 1.9e-08 3.2e-06
+  first  1 + r                    regimes 1, 3       114 laws,  0 stopped, others: finer grid 3.7e-08, not monotone or outside [0, 1] 3.2e-06  (c = [-20.0, -20.0], gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  first  1 + r                    regimes 1, 2, 0.5  114 laws,  0 stopped, others: finer grid 9.8e-11, not monotone or outside [0, 1] 7.0e-10  (c = [0.0, -10.0, 0.0], gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  first  r                        regimes none        60 laws,  5 stopped, others: finer grid 2.4e-11, not monotone or outside [0, 1] 3.0e-11  (c = -20.0, gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 [360]
+  first  r                        regimes 3, 1       120 laws,  5 stopped, others: finer grid 7.6e-11, not monotone or outside [0, 1] 4.7e-11  (c = [-60.0, -40.0], gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  first  r                        regimes 1, 3       114 laws, 17 stopped, others: finer grid 5.3e-11, not monotone or outside [0, 1] 7.4e-09  (c = [-60.0, -60.0], gamma0 = 3.0, c0 = 0.0); |c| gamma0/omega_1 of those stopped with c0 = 0 [299, 299]
+  first  r                        regimes 1, 2, 0.5  114 laws,  8 stopped, others: finer grid 9.6e-11, not monotone or outside [0, 1] 1.1e-10  (c = [-20.0, -20.0, -20.0], gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  first  (1, r, (r - 0.4)+)       regimes none        60 laws,  0 stopped, others: finer grid 6.4e-11, not monotone or outside [0, 1] 9.1e-11  (c = -60.0, gamma0 = 6.0, c0 = -3.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  first  (1, r, (r - 0.4)+)       regimes 3, 1       120 laws,  0 stopped, others: finer grid 1.9e-10, not monotone or outside [0, 1] 1.6e-10  (c = [0.0, -10.0], gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  first  (1, r, (r - 0.4)+)       regimes 1, 3       114 laws,  0 stopped, others: finer grid 1.7e-10, not monotone or outside [0, 1] 4.7e-10  (c = [-20.0, -20.0], gamma0 = 6.0, c0 = -3.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+  first  (1, r, (r - 0.4)+)       regimes 1, 2, 0.5  114 laws,  0 stopped, others: finer grid 9.8e-11, not monotone or outside [0, 1] 7.5e-11  (c = [-20.0, -20.0, -20.0], gamma0 = 6.0, c0 = 2.0); |c| gamma0/omega_1 of those stopped with c0 = 0 Int64[]
+E1, E2.  the formula against the checked inversion on paths, and the normal average (100 nodes) against the stationary start
+  gls    intercept (DU)           paths, c = -1, -5, -20: 4.0e-10 2.7e-10 1.3e-11 (25 laws, 1 stopped, 0 more not verified by the paths)   normal average: 5.1e-14 1.4e-13 6.8e-11
+  gls    linear trend (DT)        paths, c = -1, -5, -20: 8.5e-10 9.8e-10 6.8e-10 (25 laws, 0 stopped, 0 more not verified by the paths)   normal average: 1.4e-13 1.4e-13 1.4e-13
+  gls    1 + r                    paths, c = -1, -5, -20: 2.1e-10 6.6e-10 1.1e-10 (25 laws, 1 stopped, 0 more not verified by the paths)   normal average: 1.7e-14 4.5e-13 6.7e-06
+  gls    r                        paths, c = -1, -5, -20: 2.7e-11 1.1e-10 2.2e-10 (27 laws, 0 stopped, 0 more not verified by the paths)   normal average: 1.2e-10 1.4e-13 1.6e-13
+  gls    (r, (r - 1/2)+)          paths, c = -1, -5, -20: 1.5e-10 2.9e-10 3.6e-10 (27 laws, 0 stopped, 0 more not verified by the paths)   normal average: 7.6e-11 1.4e-13 1.6e-13
+  gls    Perron model C, lambda = 0.6 paths, c = -1, -5, -20: 6.5e-09 7.3e-09 1.1e-08 (25 laws, 1 stopped, 0 more not verified by the paths)   normal average: 1.4e-13 1.4e-13 1.4e-13
+  first  linear trend (DT) (detrended first) paths, c = -1, -5, -20: 9.4e-14 1.1e-13 7.2e-12 (27 laws, 0 stopped, 0 more not verified by the paths)   normal average: 1.4e-13 1.4e-13 1.5e-13
+  first  1 + r (detrended first)  paths, c = -1, -5, -20: 4.2e-13 1.8e-11 9.2e-12 (27 laws, 0 stopped, 0 more not verified by the paths)   normal average: 1.5e-13 1.4e-13 1.8e-13
+  first  r (detrended first)      paths, c = -1, -5, -20: 1.7e-11 7.1e-11 1.4e-10 (27 laws, 0 stopped, 0 more not verified by the paths)   normal average: 1.5e-10 1.4e-13 1.8e-13
+  first  (1, r, (r - 0.4)+) (detrended first) paths, c = -1, -5, -20: 2.0e-13 2.8e-13 1.0e-11 (27 laws, 0 stopped, 0 more not verified by the paths)   normal average: 1.4e-13 1.4e-13 1.4e-13
+  first  1(r <= 0.4) (detrended first) paths, c = -1, -5, -20: 2.1e-12 6.0e-12 8.8e-11 (27 laws, 1 stopped, 17 more not verified by the paths)   normal average: 3.7e-12 1.4e-13 1.6e-13
+  at the unit root with an intercept, GLS: fixed start less zero start 4.1e-13
+E1, E2.  simulated less exact, 400,000 replications (s.e. at most 0.0008), at F = 0.1 and 0.5; n = 1000, 4000, u_0 = gamma0 sqrt(n)
+  gls    intercept (DU)         c  -1.0 g0 3.0:  +0.0124 +0.0026   +0.0294 +0.0075   (zero start there 0.8870 0.9896)
+  gls    intercept (DU)         c  -5.0 g0 0.5:  +0.0163 +0.0039   +0.0486 +0.0125   (zero start there 0.6622 0.9642)
+  gls    intercept (DU)         c  -5.0 g0 1.5:  +0.0458 +0.0108   +0.0729 +0.0188   (zero start there 0.9989 0.9998)
+  gls    intercept (DU)         c -20.0 g0 1.5:  +0.1715 +0.0350   +0.2189 +0.0602   (zero start there 1.0000 1.0000)
+  gls    linear trend (DT)      c  -1.0 g0 3.0:  +0.0035 +0.0014   +0.0116 +0.0034   (zero start there 0.1153 0.5601)
+  gls    linear trend (DT)      c  -5.0 g0 0.5:  +0.0055 +0.0016   +0.0157 +0.0033   (zero start there 0.1461 0.6469)
+  gls    linear trend (DT)      c  -5.0 g0 1.5:  +0.0153 +0.0036   +0.0433 +0.0105   (zero start there 0.8071 0.9889)
+  gls    linear trend (DT)      c -20.0 g0 1.5:  +0.1831 +0.0350   +0.2187 +0.0587   (zero start there 1.0000 1.0000)
+  gls    1 + r                  c  -1.0 g0 3.0:  +0.4890 +0.0987   +0.4311 +0.1708   (zero start there 1.0000 1.0000)
+  gls    1 + r                  c  -5.0 g0 0.5:  +0.3830 +0.0746   +0.3646 +0.1298   (zero start there 0.9858 0.9984)
+  gls    1 + r                  c  -5.0 g0 1.5:  +0.6726 +0.1585   +0.4640 +0.2180   (zero start there 1.0000 1.0000)
+  gls    1 + r                  c -20.0 g0 1.5:  +0.8970 +0.4115   +0.4999 +0.3895   (zero start there 1.0000 1.0000)
+  gls    r                      c  -1.0 g0 3.0:  +0.0005 +0.0000   -0.0079 -0.0029   (zero start there 0.0026 0.0276)
+  gls    r                      c  -5.0 g0 0.5:  +0.0015 -0.0001   +0.0004 -0.0012   (zero start there 0.0763 0.4194)
+  gls    r                      c  -5.0 g0 1.5:  +0.0018 +0.0005   -0.0029 -0.0025   (zero start there 0.0057 0.0600)
+  gls    r                      c -20.0 g0 1.5:  -0.0049 -0.0015   -0.0337 -0.0095   (zero start there 0.0000 0.0001)
+  gls    (r, (r - 1/2)+)        c  -1.0 g0 3.0:  +0.0017 +0.0002   -0.0175 -0.0057   (zero start there 0.0002 0.0022)
+  gls    (r, (r - 1/2)+)        c  -5.0 g0 0.5:  +0.0020 -0.0000   +0.0018 -0.0014   (zero start there 0.0867 0.4586)
+  gls    (r, (r - 1/2)+)        c  -5.0 g0 1.5:  +0.0029 +0.0002   -0.0018 -0.0017   (zero start there 0.0095 0.0869)
+  gls    (r, (r - 1/2)+)        c -20.0 g0 1.5:  -0.0032 -0.0018   -0.0303 -0.0090   (zero start there 0.0000 0.0002)
+  first  linear trend (DT)      c  -1.0 g0 3.0:  +0.0012 +0.0002   +0.0009 -0.0002   (zero start there 0.1043 0.5185)
+  first  linear trend (DT)      c  -5.0 g0 0.5:  +0.0023 +0.0006   +0.0013 -0.0008   (zero start there 0.0981 0.4982)
+  first  linear trend (DT)      c  -5.0 g0 1.5:  +0.0012 -0.0004   +0.0008 -0.0006   (zero start there 0.0779 0.4624)
+  first  linear trend (DT)      c -20.0 g0 1.5:  -0.0052 -0.0023   -0.0243 -0.0072   (zero start there 0.0001 0.0051)
+  first  r                      c  -1.0 g0 3.0:  -0.0002 -0.0003   -0.0077 -0.0027   (zero start there 0.0036 0.0438)
+  first  r                      c  -5.0 g0 0.5:  +0.0014 -0.0001   +0.0007 -0.0011   (zero start there 0.0771 0.4213)
+  first  r                      c  -5.0 g0 1.5:  +0.0017 +0.0006   -0.0027 -0.0028   (zero start there 0.0061 0.0627)
+  first  r                      c -20.0 g0 1.5:  -0.0049 -0.0015   -0.0335 -0.0095   (zero start there 0.0000 0.0001)
+  first  1 + r                  c  -1.0 g0 3.0:  -0.0003 -0.0003   -0.0011 -0.0010   (zero start there 0.0734 0.5411)
+  first  1 + r                  c  -5.0 g0 0.5:  +0.0016 +0.0002   +0.0001 -0.0013   (zero start there 0.0806 0.4399)
+  first  1 + r                  c  -5.0 g0 1.5:  +0.0012 +0.0002   -0.0027 -0.0019   (zero start there 0.0104 0.1106)
+  first  1 + r                  c -20.0 g0 1.5:  -0.0052 -0.0018   -0.0329 -0.0095   (zero start there 0.0000 0.0002)
+  first  (1, r, (r - 0.4)+)     c  -1.0 g0 3.0:  +0.0020 -0.0000   +0.0015 -0.0010   (zero start there 0.1015 0.5052)
+  first  (1, r, (r - 0.4)+)     c  -5.0 g0 0.5:  +0.0031 +0.0001   +0.0020 -0.0004   (zero start there 0.0994 0.4977)
+  first  (1, r, (r - 0.4)+)     c  -5.0 g0 1.5:  +0.0027 +0.0002   +0.0020 -0.0006   (zero start there 0.0940 0.4782)
+  first  (1, r, (r - 0.4)+)     c -20.0 g0 1.5:  -0.0032 -0.0019   -0.0164 -0.0051   (zero start there 0.0022 0.0432)
+  first  1(r <= 0.4)            c  -1.0 g0 3.0:  +0.0013 +0.0009   +0.0004 +0.0013   (zero start there 0.0546 0.3529)
+  first  1(r <= 0.4)            c  -5.0 g0 0.5:  +0.0014 +0.0009   +0.0002 -0.0010   (zero start there 0.0908 0.4863)
+  first  1(r <= 0.4)            c  -5.0 g0 1.5:  -0.0000 +0.0002   -0.0004 -0.0008   (zero start there 0.0402 0.3500)
+  first  1(r <= 0.4)            c -20.0 g0 1.5:  -0.0066 -0.0022   -0.0299 -0.0090   (zero start there 0.0000 0.0013)

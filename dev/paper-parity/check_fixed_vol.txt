@@ -1,0 +1,101 @@
+(1) one regime cut in two, 216 laws: largest difference 2.2e-11
+    no deterministic terms (DK)  0.1, 0.9: 5, 1, 5    c = [-2.0, -2.0, -2.0]: 1.2e-05 with 40 nodes, 2.8e-09 with 120
+    1 + r                        0.1, 0.9: 5, 1, 5    c = [-2.0, -2.0, -2.0]: 2.0e-05 with 40 nodes, 1.1e-07 with 120
+(2) the normal average, 72 laws: 1.1e-07 at most with 120 nodes (listed: above 1e-9)
+    no deterministic terms (DK)  0.35: 3, 1           c = [0.0, -20.0]           g0 6.0 c0 -3.0  diff 1.6e-10 not monotone 0.0e+00 outside 5.8e-14 | chk 4.9e-24 lphi 0.0e+00 unres 2.3e-08 GUARD
+    no deterministic terms (DK)  0.35: 1, 3           c = [0.0, -20.0]           g0 3.0 c0 -3.0  diff 5.3e-10 not monotone 6.9e-12 outside 1.1e-11 | chk 2.4e-25 lphi 0.0e+00 unres 5.2e-07 GUARD
+    no deterministic terms (DK)  0.35: 1, 3           c = [0.0, -20.0]           g0 6.0 c0  2.0  diff 3.6e-10 not monotone 8.6e-09 outside 8.4e-09 | chk 9.7e-25 lphi 0.0e+00 unres 2.3e-07 GUARD
+    no deterministic terms (DK)  0.35: 1, 3           c = [0.0, -20.0]           g0 6.0 c0 -3.0  diff 3.4e-11 not monotone 2.4e-09 outside 2.4e-09 | chk 9.7e-25 lphi 0.0e+00 unres 4.2e-06 GUARD
+    no deterministic terms (DK)  0.35: 1, 3           c = [-20.0, -20.0]         g0 6.0 c0  0.0  diff 9.0e-07 not monotone 5.2e-07 outside 4.1e-07 | chk 7.9e-31 lphi 0.0e+00 unres 5.5e-04 GUARD
+    no deterministic terms (DK)  0.35: 1, 3           c = [-20.0, -20.0]         g0 6.0 c0  2.0  diff 1.2e-07 not monotone 3.7e-10 outside 3.3e-10 | chk 7.9e-31 lphi 0.0e+00 unres 1.4e-05 GUARD
+    no deterministic terms (DK)  0.35: 1, 3           c = [-20.0, -20.0]         g0 6.0 c0 -3.0  diff 1.0e-06 not monotone 7.9e-10 outside 4.1e-10 | chk 7.9e-31 lphi 0.0e+00 unres 2.9e-05 GUARD
+    no deterministic terms (DK)  0.35: 1, 3           c = [-20.0, 0.0]           g0 6.0 c0  0.0  diff 1.1e-08 not monotone 0.0e+00 outside 0.0e+00 | chk 5.1e-21 lphi 0.0e+00 unres 7.4e-06 GUARD
+    no deterministic terms (DK)  0.35: 1, 3           c = [-20.0, 0.0]           g0 6.0 c0  2.0  diff 2.3e-08 not monotone 8.9e-14 outside 8.0e-14 | chk 5.1e-21 lphi 0.0e+00 unres 1.8e-07 GUARD
+    no deterministic terms (DK)  0.35: 1, 3           c = [-20.0, 0.0]           g0 6.0 c0 -3.0  diff 2.5e-08 not monotone 0.0e+00 outside 0.0e+00 | chk 5.1e-21 lphi 0.0e+00 unres 3.7e-07 GUARD
+    no deterministic terms (DK)  0.2, 0.7: 1, 2, 0.5  c = [0.0, -20.0, -5.0]     g0 3.0 c0 -3.0  diff 4.7e-12 not monotone 2.1e-12 outside 7.8e-12 | chk 1.4e-23 lphi 0.0e+00 unres 6.4e-09 GUARD
+    no deterministic terms (DK)  0.2, 0.7: 1, 2, 0.5  c = [0.0, -20.0, -5.0]     g0 6.0 c0 -3.0  diff 1.3e-11 not monotone 2.5e-12 outside 0.0e+00 | chk 5.6e-23 lphi 0.0e+00 unres 7.9e-08 GUARD
+    no deterministic terms (DK)  0.5: 1, 1            c = [0.0, -20.0]           g0 6.0 c0  2.0  diff 1.8e-11 not monotone 1.8e-09 outside 1.3e-09 | chk 5.1e-22 lphi 0.0e+00 unres 9.1e-08 GUARD
+    no deterministic terms (DK)  0.5: 1, 1            c = [0.0, -20.0]           g0 6.0 c0 -3.0  diff 7.1e-12 not monotone 2.9e-13 outside 2.2e-13 | chk 5.1e-22 lphi 0.0e+00 unres 4.8e-07 GUARD
+    intercept (DU)               0.35: 3, 1           c = [-100.0, -100.0]       g0 6.0 c0  2.0  diff 5.3e-10 not monotone 2.1e-09 outside 2.5e-09 | chk 1.4e-37 lphi 0.0e+00 unres 1.5e-08 GUARD
+    intercept (DU)               0.35: 3, 1           c = [-100.0, -100.0]       g0 6.0 c0 -3.0  diff 6.6e-10 not monotone 3.3e-09 outside 2.7e-10 | chk 1.4e-37 lphi 0.0e+00 unres 1.2e-08 GUARD
+    intercept (DU)               0.35: 1, 3           c = [-20.0, -20.0]         g0 6.0 c0  2.0  diff 3.0e-08 not monotone 1.5e-06 outside 1.3e-07 | chk 3.4e-14 lphi 0.0e+00 unres 7.3e-11 
+    intercept (DU)               0.2, 0.7: 2, 1, 0.5  c = [-100.0, -100.0, -100.0] g0 6.0 c0  2.0  diff 5.6e-10 not monotone 2.1e-09 outside 2.5e-09 | chk 2.8e-62 lphi 0.0e+00 unres 1.5e-08 GUARD
+    intercept (DU)               0.2, 0.7: 2, 1, 0.5  c = [-100.0, -100.0, -100.0] g0 6.0 c0 -3.0  diff 5.6e-10 not monotone 3.3e-09 outside 2.5e-10 | chk 2.8e-62 lphi 0.0e+00 unres 1.1e-08 GUARD
+    intercept (DU)               0.1, 0.9: 5, 1, 5    c = [-100.0, -100.0, -100.0] g0 6.0 c0  2.0  diff 4.3e-10 not monotone 2.0e-09 outside 2.5e-09 | chk 2.0e-13 lphi 0.0e+00 unres 1.0e-07 GUARD
+    intercept (DU)               0.1, 0.9: 5, 1, 5    c = [-100.0, -100.0, -100.0] g0 6.0 c0 -3.0  diff 4.0e-10 not monotone 4.5e-10 outside 1.4e-12 | chk 2.0e-13 lphi 0.0e+00 unres 1.2e-07 GUARD
+    linear trend (DT)            0.35: 1, 3           c = [0.0, -20.0]           g0 6.0 c0 -3.0  diff 4.3e-11 not monotone 6.1e-11 outside 6.3e-11 | chk 5.8e-16 lphi 0.0e+00 unres 6.1e-05 GUARD
+    Perron model C, lambda = 0.6 0.2, 0.7: 1, 2, 0.5  c = [0.0, -20.0, -5.0]     g0 6.0 c0 -3.0  diff 2.5e-11 not monotone 5.1e-12 outside 5.0e-12 | chk 7.6e-16 lphi 0.0e+00 unres 9.7e-09 GUARD
+    1 + r                        0.35: 3, 1           c = [0.0, 0.0]             g0 1.5 c0  2.0  diff 8.2e-13 not monotone 2.5e-13 outside 2.3e-13 | chk 9.0e-15 lphi 0.0e+00 unres 1.4e-08 GUARD
+    1 + r                        0.35: 3, 1           c = [0.0, 0.0]             g0 3.0 c0  2.0  diff 9.7e-13 not monotone 0.0e+00 outside 2.0e-08 | chk 4.9e-15 lphi 0.0e+00 unres 6.1e-06 GUARD
+    1 + r                        0.35: 3, 1           c = [0.0, 0.0]             g0 3.0 c0 -3.0  diff 4.8e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 4.9e-15 lphi 0.0e+00 unres 5.7e-07 GUARD
+    1 + r                        0.35: 3, 1           c = [0.0, 0.0]             g0 6.0 c0  2.0  diff 6.8e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 7.5e-15 lphi 0.0e+00 unres 8.6e-09 GUARD
+    1 + r                        0.35: 3, 1           c = [0.0, 0.0]             g0 6.0 c0 -3.0  diff 5.3e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 7.5e-15 lphi 0.0e+00 unres 4.2e-04 GUARD
+    1 + r                        0.35: 3, 1           c = [0.0, -20.0]           g0 3.0 c0  2.0  diff 1.5e-09 not monotone 3.7e-09 outside 2.4e-11 | chk 4.7e-16 lphi 0.0e+00 unres 2.4e-07 GUARD
+    1 + r                        0.35: 3, 1           c = [0.0, -20.0]           g0 6.0 c0  2.0  diff 6.2e-09 not monotone 2.8e-08 outside 3.3e-08 | chk 7.6e-20 lphi 0.0e+00 unres 6.1e-06 GUARD
+    1 + r                        0.35: 3, 1           c = [0.0, -20.0]           g0 6.0 c0 -3.0  diff 1.6e-10 not monotone 0.0e+00 outside 0.0e+00 | chk 7.6e-20 lphi 0.0e+00 unres 1.1e-06 GUARD
+    1 + r                        0.35: 1, 3           c = [0.0, 0.0]             g0 1.5 c0  2.0  diff 2.1e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 7.1e-15 lphi 0.0e+00 unres 5.3e-09 GUARD
+    1 + r                        0.35: 1, 3           c = [0.0, 0.0]             g0 1.5 c0 -3.0  diff 6.7e-13 not monotone 0.0e+00 outside 9.5e-14 | chk 7.1e-15 lphi 0.0e+00 unres 5.2e-09 GUARD
+    1 + r                        0.35: 1, 3           c = [0.0, 0.0]             g0 3.0 c0  2.0  diff 3.2e-13 not monotone 0.0e+00 outside 2.5e-08 | chk 6.5e-15 lphi 0.0e+00 unres 1.3e-05 GUARD
+    1 + r                        0.35: 1, 3           c = [0.0, 0.0]             g0 3.0 c0 -3.0  diff 5.4e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 6.5e-15 lphi 0.0e+00 unres 2.7e-05 GUARD
+    1 + r                        0.35: 1, 3           c = [0.0, 0.0]             g0 6.0 c0  2.0  diff 4.8e-13 not monotone 2.0e-06 outside 0.0e+00 | chk 1.0e-14 lphi 0.0e+00 unres 9.5e-05 GUARD
+    1 + r                        0.35: 1, 3           c = [0.0, 0.0]             g0 6.0 c0 -3.0  diff 5.5e-13 not monotone 1.0e-13 outside 1.0e-13 | chk 1.0e-14 lphi 0.0e+00 unres 3.9e-05 GUARD
+    1 + r                        0.35: 1, 3           c = [0.0, -20.0]           g0 3.0 c0 -3.0  diff 2.7e-08 not monotone 3.9e-13 outside 3.0e-13 | chk 3.8e-15 lphi 0.0e+00 unres 2.4e-05 GUARD
+    1 + r                        0.35: 1, 3           c = [0.0, -20.0]           g0 6.0 c0  2.0  diff 1.6e-07 not monotone 3.2e-07 outside 4.8e-07 | chk 5.4e-17 lphi 0.0e+00 unres 8.5e-05 GUARD
+    1 + r                        0.35: 1, 3           c = [0.0, -20.0]           g0 6.0 c0 -3.0  diff 3.4e-11 not monotone 2.5e-07 outside 1.3e-07 | chk 5.4e-17 lphi 0.0e+00 unres 3.2e-04 GUARD
+    1 + r                        0.35: 1, 3           c = [-20.0, -20.0]         g0 6.0 c0  0.0  diff 3.9e-08 not monotone 1.9e-07 outside 1.3e-07 | chk 3.3e-14 lphi 0.0e+00 unres 3.4e-11 
+    1 + r                        0.2, 0.7: 1, 2, 0.5  c = [0.0, 0.0, 0.0]        g0 1.5 c0  2.0  diff 1.0e-12 not monotone 6.0e-13 outside 2.6e-13 | chk 1.5e-14 lphi 0.0e+00 unres 1.9e-08 GUARD
+    1 + r                        0.2, 0.7: 1, 2, 0.5  c = [0.0, 0.0, 0.0]        g0 1.5 c0 -3.0  diff 7.3e-13 not monotone 0.0e+00 outside 1.6e-14 | chk 1.5e-14 lphi 0.0e+00 unres 5.3e-09 GUARD
+    1 + r                        0.2, 0.7: 1, 2, 0.5  c = [0.0, 0.0, 0.0]        g0 3.0 c0  2.0  diff 6.2e-13 not monotone 6.0e-14 outside 7.3e-14 | chk 1.0e-14 lphi 0.0e+00 unres 2.5e-05 GUARD
+    1 + r                        0.2, 0.7: 1, 2, 0.5  c = [0.0, 0.0, 0.0]        g0 3.0 c0 -3.0  diff 5.9e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 1.0e-14 lphi 0.0e+00 unres 3.7e-05 GUARD
+    1 + r                        0.2, 0.7: 1, 2, 0.5  c = [0.0, 0.0, 0.0]        g0 6.0 c0  2.0  diff 5.3e-13 not monotone 0.0e+00 outside 6.9e-12 | chk 1.2e-14 lphi 0.0e+00 unres 2.8e-07 GUARD
+    1 + r                        0.2, 0.7: 1, 2, 0.5  c = [0.0, 0.0, 0.0]        g0 6.0 c0 -3.0  diff 4.2e-13 not monotone 2.0e-13 outside 0.0e+00 | chk 1.2e-14 lphi 0.0e+00 unres 1.2e-03 GUARD
+    1 + r                        0.2, 0.7: 1, 2, 0.5  c = [0.0, -20.0, -5.0]     g0 3.0 c0 -3.0  diff 4.7e-12 not monotone 2.1e-12 outside 2.0e-13 | chk 3.1e-17 lphi 0.0e+00 unres 5.6e-08 GUARD
+    1 + r                        0.2, 0.7: 1, 2, 0.5  c = [0.0, -20.0, -5.0]     g0 6.0 c0  2.0  diff 9.0e-11 not monotone 2.5e-10 outside 1.1e-09 | chk 1.2e-26 lphi 0.0e+00 unres 5.8e-08 GUARD
+    1 + r                        0.2, 0.7: 1, 2, 0.5  c = [0.0, -20.0, -5.0]     g0 6.0 c0 -3.0  diff 1.7e-10 not monotone 1.4e-11 outside 6.9e-12 | chk 1.2e-26 lphi 0.0e+00 unres 1.2e-06 GUARD
+    1 + r                        0.2, 0.7: 1, 2, 0.5  c = [-20.0, 0.0, -60.0]    g0 1.5 c0  2.0  diff 4.9e-12 not monotone 1.4e-12 outside 0.0e+00 | chk 1.8e-15 lphi 0.0e+00 unres 5.4e-09 GUARD
+    1 + r                        0.2, 0.7: 2, 1, 0.5  c = [0.0, 0.0, 0.0]        g0 1.5 c0  2.0  diff 8.9e-13 not monotone 2.6e-13 outside 9.1e-14 | chk 8.4e-15 lphi 0.0e+00 unres 3.2e-08 GUARD
+    1 + r                        0.2, 0.7: 2, 1, 0.5  c = [0.0, 0.0, 0.0]        g0 3.0 c0  2.0  diff 4.3e-13 not monotone 0.0e+00 outside 2.5e-13 | chk 5.3e-15 lphi 0.0e+00 unres 3.9e-07 GUARD
+    1 + r                        0.2, 0.7: 2, 1, 0.5  c = [0.0, 0.0, 0.0]        g0 3.0 c0 -3.0  diff 5.0e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 5.3e-15 lphi 0.0e+00 unres 2.3e-06 GUARD
+    1 + r                        0.2, 0.7: 2, 1, 0.5  c = [0.0, 0.0, 0.0]        g0 6.0 c0  2.0  diff 4.7e-13 not monotone 0.0e+00 outside 1.9e-13 | chk 7.2e-15 lphi 0.0e+00 unres 1.3e-08 GUARD
+    1 + r                        0.2, 0.7: 2, 1, 0.5  c = [0.0, 0.0, 0.0]        g0 6.0 c0 -3.0  diff 3.8e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 7.2e-15 lphi 0.0e+00 unres 1.5e-05 GUARD
+    1 + r                        0.2, 0.7: 2, 1, 0.5  c = [0.0, -20.0, -5.0]     g0 6.0 c0  2.0  diff 7.1e-11 not monotone 1.8e-11 outside 2.7e-11 | chk 1.5e-19 lphi 0.0e+00 unres 9.9e-09 GUARD
+    1 + r                        0.2, 0.7: 2, 1, 0.5  c = [0.0, -20.0, -5.0]     g0 6.0 c0 -3.0  diff 1.9e-11 not monotone 0.0e+00 outside 7.8e-14 | chk 1.5e-19 lphi 0.0e+00 unres 5.6e-08 GUARD
+    1 + r                        0.5: 1, 1            c = [0.0, 0.0]             g0 1.5 c0  2.0  diff 6.2e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 1.0e-14 lphi 0.0e+00 unres 3.3e-07 GUARD
+    1 + r                        0.5: 1, 1            c = [0.0, 0.0]             g0 3.0 c0  2.0  diff 3.8e-13 not monotone 0.0e+00 outside 3.4e-08 | chk 7.6e-15 lphi 0.0e+00 unres 2.7e-05 GUARD
+    1 + r                        0.5: 1, 1            c = [0.0, 0.0]             g0 3.0 c0 -3.0  diff 3.8e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 7.6e-15 lphi 0.0e+00 unres 1.0e-05 GUARD
+    1 + r                        0.5: 1, 1            c = [0.0, 0.0]             g0 6.0 c0  2.0  diff 4.9e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 8.6e-15 lphi 0.0e+00 unres 8.9e-06 GUARD
+    1 + r                        0.5: 1, 1            c = [0.0, 0.0]             g0 6.0 c0 -3.0  diff 4.1e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 8.6e-15 lphi 0.0e+00 unres 1.9e-06 GUARD
+    1 + r                        0.5: 1, 1            c = [0.0, -20.0]           g0 3.0 c0 -3.0  diff 2.4e-12 not monotone 0.0e+00 outside 0.0e+00 | chk 6.5e-16 lphi 0.0e+00 unres 1.7e-08 GUARD
+    1 + r                        0.5: 1, 1            c = [0.0, -20.0]           g0 6.0 c0  2.0  diff 4.4e-06 not monotone 3.0e-05 outside 3.5e-05 | chk 4.3e-19 lphi 0.0e+00 unres 8.5e-03 GUARD
+    1 + r                        0.5: 1, 1            c = [0.0, -20.0]           g0 6.0 c0 -3.0  diff 7.3e-12 not monotone 1.7e-07 outside 5.7e-08 | chk 4.3e-19 lphi 0.0e+00 unres 2.4e-04 GUARD
+    1 + r                        0.1, 0.9: 5, 1, 5    c = [0.0, 0.0, 0.0]        g0 0.5 c0  2.0  diff 4.6e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 6.7e-15 lphi 0.0e+00 unres 6.2e-09 GUARD
+    1 + r                        0.1, 0.9: 5, 1, 5    c = [0.0, 0.0, 0.0]        g0 1.5 c0  2.0  diff 3.8e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 1.9e-14 lphi 0.0e+00 unres 3.0e-04 GUARD
+    1 + r                        0.1, 0.9: 5, 1, 5    c = [0.0, 0.0, 0.0]        g0 3.0 c0  2.0  diff 4.1e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 1.3e-14 lphi 0.0e+00 unres 3.6e-03 GUARD
+    1 + r                        0.1, 0.9: 5, 1, 5    c = [0.0, 0.0, 0.0]        g0 3.0 c0 -3.0  diff 5.0e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 1.3e-14 lphi 0.0e+00 unres 3.2e-07 GUARD
+    1 + r                        0.1, 0.9: 5, 1, 5    c = [0.0, 0.0, 0.0]        g0 6.0 c0  2.0  diff 5.3e-13 not monotone 0.0e+00 outside 8.8e-06 | chk 7.3e-15 lphi 0.0e+00 unres 2.8e-03 GUARD
+    1 + r                        0.1, 0.9: 5, 1, 5    c = [0.0, 0.0, 0.0]        g0 6.0 c0 -3.0  diff 4.8e-13 not monotone 0.0e+00 outside 0.0e+00 | chk 7.3e-15 lphi 0.0e+00 unres 3.1e-07 GUARD
+(3) 2502 laws, 70 stopped by the guards; default against finer grid: 3.9e-08 where they pass, 4.4e-06 where not; counts of the difference <= 1e-10, 1e-9, ..., > 1e-6: [2485, 3, 9, 4, 1, 0]
+    by |c| gamma0/omega_1 up to 25, 80, 200, 500: laws [1242, 666, 378, 216, 0], stopped [33, 7, 13, 17, 0], largest error of the others [2.7796986934447432e-11, 1.2605639865270746e-9, 2.3680980787421646e-8, 1.525536329483046e-6, 0.0]
+(5) intercept (DU)                 8 regimes c  -5.0 g0 1.0: finer grid 5.3e-12, unres 0.0e+00, normal average 7.0e-09
+(5) intercept (DU)                 8 regimes c -20.0 g0 1.0: finer grid 3.1e-12, unres 0.0e+00, normal average 9.7e-13
+(5) intercept (DU)                 8 regimes c  -5.0 g0 3.0: finer grid 2.2e-11, unres 0.0e+00, normal average NaN
+(5) intercept (DU)                 8 regimes c -20.0 g0 3.0: finer grid 5.6e-12, unres 0.0e+00, normal average NaN
+(5) linear trend (DT)              8 regimes c  -5.0 g0 1.0: finer grid 8.4e-12, unres 0.0e+00, normal average 7.0e-11
+(5) linear trend (DT)              8 regimes c -20.0 g0 1.0: finer grid 2.9e-12, unres 0.0e+00, normal average 1.0e-12
+(5) linear trend (DT)              8 regimes c  -5.0 g0 3.0: finer grid 4.5e-11, unres 0.0e+00, normal average NaN
+(5) linear trend (DT)              8 regimes c -20.0 g0 3.0: finer grid 5.5e-12, unres 0.0e+00, normal average NaN
+(5) linear trend (DT)             30 regimes c  -5.0 g0 1.0: finer grid 4.6e-12, unres 0.0e+00, normal average 3.4e-12
+(5) linear trend (DT)             30 regimes c -20.0 g0 1.0: finer grid 2.1e-12, unres 0.0e+00, normal average 4.4e-13
+(5) linear trend (DT)             30 regimes c  -5.0 g0 3.0: finer grid 5.5e-11, unres 1.0e-11, normal average NaN
+(5) linear trend (DT)             30 regimes c -20.0 g0 3.0: finer grid 1.7e-11, unres 2.8e-12, normal average NaN
+(5) Perron model C, lambda = 0.6  30 regimes c  -5.0 g0 1.0: finer grid 4.4e-12, unres 0.0e+00, normal average 3.6e-12
+(5) Perron model C, lambda = 0.6  30 regimes c -20.0 g0 1.0: finer grid 2.5e-12, unres 0.0e+00, normal average 6.1e-13
+(5) Perron model C, lambda = 0.6  30 regimes c  -5.0 g0 3.0: finer grid 5.3e-11, unres 9.8e-12, normal average NaN
+(5) Perron model C, lambda = 0.6  30 regimes c -20.0 g0 3.0: finer grid 1.6e-11, unres 3.1e-12, normal average NaN
+(5) linear trend (DT)            100 regimes c  -5.0 g0 1.0: finer grid 0.0e+00, unres 0.0e+00, normal average NaN
+(5) linear trend (DT)            100 regimes c -20.0 g0 1.0: finer grid 0.0e+00, unres 0.0e+00, normal average NaN
+(5) linear trend (DT)            100 regimes c  -5.0 g0 3.0: finer grid 0.0e+00, unres 6.6e-12, normal average NaN
+(5) linear trend (DT)            100 regimes c -20.0 g0 3.0: finer grid 0.0e+00, unres 0.0e+00, normal average NaN
+(4) intercept (DU)               c = [0.0, -10.0]         g0 = 1.5 simulated less exact at F = 0.1: +0.0002 -0.0004, 0.5: +0.0022 +0.0001 (n = 1000, 4000)
+(4) linear trend (DT)            c = [-5.0, 0.0, -10.0]   g0 = 3.0 simulated less exact at F = 0.1: +0.0009 -0.0003, 0.5: -0.0025 -0.0015 (n = 1000, 4000)
+(4) Perron model C, lambda = 0.6 c = [-10.0, -10.0]       g0 = 1.5 simulated less exact at F = 0.1: +0.0030 +0.0003, 0.5: -0.0003 +0.0005 (n = 1000, 4000)

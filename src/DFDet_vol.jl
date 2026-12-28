@@ -33,10 +33,10 @@
 # by b/2 and -1/2, B by zeros), and Gamma gains -g_1 at the start.  A fixed start J(0) = g0 shifts the mean: log M =
 # log M_0 + g0^2 Q(s,t) with the exponent Q of the engine's fixed start (`fixdata_s`) at the tilt t B + Gamma and with g_1
 # in place of gamma.  J(0) is in the units of the path, whose innovation variance averages one over the sample.  The
-# transform of the fixed start is computed (`vol_qf`; the model carries its data along the outer contour); the user-level
-# functions refuse its inversion (`VOL_FIXED_MSG`), since the engine's paths for a fixed start, laid for a constant
-# variance and persistence, are not dependable under regimes (November 2026: with an intercept and a persistence that
-# changes, or far from the unit root, no angle of the outer contour gave a value).
+# exponent is `vol_qf`; the distribution is computed by the formula along parabolas alone (`DFPar.parab2`).  The engine's
+# paths for a fixed start, laid for a constant variance and persistence, are not dependable under regimes (November 2026:
+# with an intercept and a persistence that changes, or far from the unit root, no angle of the outer contour gave a value),
+# and the inversion on paths refuses it (`VOL_FIXED_MSG`).
 
 """
     VolPath
@@ -144,6 +144,7 @@ struct VolModel{SD} <: TransformModel
     N::Int
     v0::Float64
     yb::Vector{Float64}
+    bq::Vector{Float64}     # the start in the denominator with GLS detrending (`model_gls_fixed`), padded; its constant is Mi.cq
     sd::SD
 end
 inner_model(VM::VolModel) = VM.Mi
@@ -151,8 +152,8 @@ dense_la(VM::VolModel) = VM.sd === nothing
 
 function vol_model_(D0::Determ, V::VolPath, cr::Vector{Float64}, start::Symbol, g0::Float64, gls, v0::Float64)
     D = vol_refine(D0, V.lam)
-    P = prep_cached(D, gls)
-    Mi = model(P, start, g0)                 # (refuses a start with GLS detrending or with the statistic that detrends first)
+    Mi = model(prep_cached(D, gls), start, g0)
+    P = Mi.P                                 # (with GLS detrending and a start its basis may have one function more, `model_gls_stat`)
     np = length(P.br) - 1
     L = diff(P.br)
     reg = [vol_regime(V, (P.br[j] + P.br[j+1]) / 2) for j in 1:np]
@@ -170,32 +171,33 @@ function vol_model_(D0::Determ, V::VolPath, cr::Vector{Float64}, start::Symbol, 
     A = zeros(Ne, Ne); B = zeros(Ne, Ne); Lx = zeros(Ne, P.r)
     A[1:P.N, 1:P.N] .= P.A; B[1:P.N, 1:P.N] .= P.B; Lx[1:P.N, :] .= P.L
     if Mi.start == :stationary
-        # a normal start: J(0) the last functional, the matrices of the engine's stationary start (`model`)
+        # a normal start: J(0) the last functional, the matrices of the engine's stationary start (`model`, for every
+        # statistic), with zeros at the regime boundaries
         isnan(v0) && (v0 = om2[1] / (-2 * c[1]))
         (isfinite(v0) && v0 > 0) || throw(ArgumentError("the variance of a normal start must be positive and finite (the stationary start of the first regime needs c < 0 there)"))
         N = Ne + 1
         Ax = zeros(N, N); Bx = zeros(N, N)
-        Ax[1:Ne, 1:Ne] .= A; Bx[1:Ne, 1:Ne] .= B
-        for i in 1:P.N; Ax[i, N] = P.b[i] / 2; Ax[N, i] = P.b[i] / 2; end
-        Ax[N, N] = -0.5
+        ix = [1:P.N; N]
+        Ax[ix, ix] .= Mi.A; Bx[ix, ix] .= Mi.B
         Ae = eigen(Symmetric(Ax))
         keep = abs.(Ae.values) .> 1e-10 * maximum(abs, Ae.values)
         Dv = Ae.values[keep]; Lv = Ae.vectors[:, keep]
         (length(Dv), count(>(0), Dv), count(<(0), Dv)) == (Mi.r, Mi.rp, Mi.rm) ||
             error("vol_model: internal error: the inertia of the numerator with the start differs from that of the engine's model")
-        return VolModel(D, P, Mi, V, cr, np, L, om2, c, Ne, bpos, Ax, Bx, Lv, Dv, Mi.r, Mi.rp, Mi.rm, :stationary, 0.0, N, v0, zeros(N),
+        return VolModel(D, P, Mi, V, cr, np, L, om2, c, Ne, bpos, Ax, Bx, Lv, Dv, Mi.r, Mi.rp, Mi.rm, :stationary, 0.0, N, v0, zeros(N), zeros(N),
                         sdata(Ax, Bx, Lv, Dv, zeros(N)))
     end
     yb = zeros(Ne); yb[1:P.N] .= Mi.yb
-    VolModel(D, P, Mi, V, cr, np, L, om2, c, Ne, bpos, A, B, Lx, copy(P.Dv), P.r, P.rp, P.rm, Mi.start, Mi.g0, Ne, 0.0, yb,
-             sdata(A, B, Lx, copy(P.Dv), yb))
+    bq = zeros(Ne); bq[1:P.N] .= Mi.bq
+    VolModel(D, P, Mi, V, cr, np, L, om2, c, Ne, bpos, A, B, Lx, copy(P.Dv), P.r, P.rp, P.rm, Mi.start, Mi.g0, Ne, 0.0, yb, bq,
+             sdata(A, B, Lx, copy(P.Dv), yb, bq, Mi.cq))
 end
 """
     vol_model(D, V, cr; start = :zero, g0 = 0, gls = nothing, v0 = NaN) -> VolModel
 
 The volatility model of the design D (with `detrend_first`: the statistic that detrends first), the regimes V and the c
 of each regime, cached.  start: :zero, :fixed (J(0) = g0) or :stationary (a normal start; its variance v0 that of the
-stationary law of the first regime, om_1^2/(-2 c_1), unless given); gls = cbar: GLS detrending (zero start).  The
+stationary law of the first regime, om_1^2/(-2 c_1), unless given); gls = cbar: GLS detrending.  The
 transform's building blocks take the model: `vol_dval`, `vol_qf`, `vol_roots`, `tstar`, `vol_path`.
 """
 function vol_model(D::Determ, V::VolPath, cr::Vector{Float64}; start::Symbol = :zero, g0::Real = 0.0, gls = nothing, v0::Real = NaN)
@@ -447,7 +449,7 @@ function vol_fixparts(VM::VolModel, sd::SData{N,R}, W::VolWork, t::ComplexF64, e
     M = MMatrix{N,N,ComplexF64}(-2 * (Q0 * S))
     @inbounds for i in 1:N; M[i, i] += 1; end
     F = slu(SMatrix(M))
-    H, fx = fixdata_s(sd, S, h, Q0, F, (VM.c[1] + W.th[1]) / (2 * VM.om2[1]))
+    H, fx = fixdata_s(sd, S, h, Q0, F, (VM.c[1] + W.th[1]) / (2 * VM.om2[1]), t)
     W.th[VM.np], ex + slogdet(F), eigs_s(H), fx
 end
 function vol_fixparts(VM::VolModel, ::Nothing, W::VolWork, t::ComplexF64, ex::ComplexF64)
@@ -456,7 +458,7 @@ function vol_fixparts(VM::VolModel, ::Nothing, W::VolWork, t::ComplexF64, ex::Co
     mul!(W.M, Q0, W.S, -2, false)
     for i in 1:VM.N; W.M[i, i] += 1; end
     F = lu(W.M)
-    fx = fixdata(W.S, W.h, Q0, F, (VM.c[1] + W.th[1]) / (2 * VM.om2[1]), VM.Lx, VM.Dv, VM.yb)
+    fx = fixdata(W.S, W.h, Q0, F, (VM.c[1] + W.th[1]) / (2 * VM.om2[1]), VM.Lx, VM.Dv, VM.yb, t, VM.bq, VM.Mi.cq)
     W.th[VM.np], ex + logdet(F), eigvals(fx.H), fx
 end
 
@@ -546,7 +548,7 @@ function vol_tstar(VM::VolModel)
     # (with GLS detrending V is not the norm of a projection of the path: the quadratic form itself, `eigtop_q`; the scan
     # from zero below covers an estimate that is off, so the nodes are those of the least squares designs)
     l1, l2 = isnan(VM.P.cbar) ? eigtop(VM.P, minimum(VM.c); m = NYSTROM_M[], kern = vol_kernel(VM)) :
-                                eigtop_q(VM.P, minimum(VM.c); m = NYSTROM_M[], kern = vol_kernel(VM))
+                                eigtop_q(VM.P, minimum(VM.c); m = NYSTROM_M[], kern = vol_kernel(VM), B = VM.Mi.B, v0 = VM.v0)
     te = 1 / (2l1)
     function bisect(a, b)
         for _ in 1:100
@@ -651,37 +653,46 @@ end
 
 # ---------- the t-ratio: distribution function, density, quantiles ----------
 const VOL_STAT_MSG = "with a volatility path (vol) the stationary start is that of the first regime, J(0) ~ N(0, omega_1^2/(-2 c_1)), which needs c < 0 on the first regime"
-const VOL_FIXED_MSG = "with a volatility path (vol) the distribution with a fixed start (gamma0 != 0) is not computed: the paths of the engine's fixed start are laid for a constant variance and persistence, and under regimes they fail or lose accuracy for starts of moderate size; the transform of the fixed start under regimes is DFDet.vol_qf, and a zero or a stationary start is computed"
+const VOL_FIXED_MSG = "with a volatility path (vol) the inversion on paths does not compute the distribution with a fixed start (gamma0 != 0): its paths are laid for a constant variance and persistence, and under regimes they fail or lose accuracy for starts of moderate size; dist_cdf, dist_pdf, dist_quantile and the t-ratio functions compute it by the formula along parabolas, without verified = true"
+"""the largest max |c_j| |gamma0| / omega_1 of a fixed start under regimes: up to it the formula along parabolas is within 1e-5
+where its guards let it through (dev/paper-parity/check_fixed_vol.jl); beyond, F was off by up to 3e-4 without a sign"""
+const VOL_FIXED_CG = 500.0
+const VOL_FIXED_CG_MSG = "with a volatility path (vol) and a fixed start the largest |c| times |gamma0| / omega_1 (omega scaled so that the mean of its square is one) must be at most 500"
 """the c below which the volatility extension refuses (the general engine's range below the unit root)"""
 const VOL_CMIN = -480.0
 """
-    vol_args(fn, D, c, start, gamma0, gls, vol, method; dense = false) -> VolModel, StepModel or nothing
+    vol_args(fn, D, c, start, gamma0, gls, vol, method; dense = false, fixed = false) -> VolModel, StepModel or nothing
 
 The checks of the arguments of the volatility extension and its model; nothing for one regime (the engine itself
 computes).  The model: `VolModel` below `STEP_MIN[]` regimes (and always with dense = true), from there on the model by
 two sweeps, `StepModel` (DFDet_step.jl), whose cost is linear in the number of regimes; the same statistic and the same
-values to rounding.  The variants: least squares detrending with a zero or a stationary start (that of the first regime), and with
-a zero start GLS detrending (gls = cbar) and the statistic that detrends first (`detrend_first`).  A fixed start is
-refused with more than one regime (`VOL_FIXED_MSG`): its transform is computed (`vol_qf`, and the model and the outer
-contour of `vol_model` with start = :fixed), its inversion on the engine's paths is not dependable under regimes.
+values to rounding.  The variants: the one-step regression, GLS detrending (gls = cbar) and the statistic that detrends
+first (`detrend_first`), each with a zero or a stationary start (that of the first regime).  A fixed start with more
+than one regime is taken with fixed = true, as the formula along parabolas calls it (`DFPar.parab2`), always as a
+`VolModel`; its inversion on the engine's paths is not dependable under regimes, and the other callers are refused
+(`VOL_FIXED_MSG`).
 """
-function vol_args(fn::String, D::Determ, c, start::Symbol, gamma0::Real, gls, vol, method::Symbol; dense::Bool = false)
+function vol_args(fn::String, D::Determ, c, start::Symbol, gamma0::Real, gls, vol, method::Symbol; dense::Bool = false, fixed::Bool = false)
     vol isa VolPath || throw(ArgumentError("$fn: vol must be a volatility path, volpath(breaks, omega)"))
     cr = regime_c(fn, vol, c)
     start in (:zero, :fixed, :stationary) || throw(ArgumentError("$fn: start must be :zero, :fixed or :stationary"))
     isfinite(gamma0) || throw(ArgumentError("$fn: gamma0 must be a finite real scalar"))
     zero0 = start == :zero || (start == :fixed && gamma0 == 0)
-    D.detrend in (:onestep, :first) || throw(ArgumentError("$fn: the statistic of the design must be :onestep or :first"))
+    D.detrend in (:onestep, :first, :weighted) || throw(ArgumentError("$fn: the statistic of the design must be :onestep, :first or :weighted"))
+    (gls === nothing && D.detrend == :weighted) && throw(ArgumentError("$fn: " * WEIGHT_GLS_MSG))
     gls === nothing || (gls isa Real && isfinite(gls) && gls < 0) || throw(ArgumentError("$fn: GLS detrending needs cbar < 0 (a finite number)"))
     (gls !== nothing && D.detrend == :first) && throw(ArgumentError("$fn: " * FIRST_GLS_MSG))
-    (gls !== nothing && !zero0) && throw(ArgumentError("$fn: " * GLS_START_MSG))
-    (D.detrend == :first && !zero0) && throw(ArgumentError("$fn: " * FIRST_START_MSG))
     method in (:auto, :paths) || throw(ArgumentError("$fn: with a volatility path (vol) the method is the inversion on paths: method must be :auto or :paths (the line integral is not implemented for the volatility transform)"))
     all(<=(0), cr) || throw(ArgumentError("$fn: with a volatility path (vol) every c must be at most 0 (above the unit root the extension is not implemented); c = $(c)"))
     all(>=(VOL_CMIN), cr) || throw(ArgumentError("$fn: with a volatility path (vol) every c must be at least $VOL_CMIN (the range of the general engine); c = $(c)"))
     (start == :stationary && cr[1] >= 0) && throw(ArgumentError("$fn: " * VOL_STAT_MSG * "; c = $(c)"))
     (nregimes(vol) == 1) && return nothing
-    zero0 || start == :stationary || throw(ArgumentError("$fn: " * VOL_FIXED_MSG))
+    zero0 || start == :stationary || fixed || throw(ArgumentError("$fn: " * VOL_FIXED_MSG))
+    if !(zero0 || start == :stationary)
+        cg = maximum(abs, cr) * abs(gamma0) / vol.om[1]
+        cg <= VOL_FIXED_CG || throw(ArgumentError("$fn: " * VOL_FIXED_CG_MSG * "; it is $(round(cg; sigdigits = 4)) here"))
+    end
+    zero0 || start == :stationary || return vol_model(D, vol, cr; start = :fixed, g0 = gamma0, gls)
     (!dense && nregimes(vol) >= STEP_MIN[]) && return step_model(D, vol, cr; start = zero0 ? :zero : :stationary, gls)
     vol_model(D, vol, cr; start = zero0 ? :zero : :stationary, gls)
 end

@@ -16,10 +16,11 @@ way): with delta the trend functions that vanish at the origin and do not jump, 
 psi', eta = int psi (dJ - cbar J dr), and psi_0, Xi_0, eta_0 the same at cbar = 0, the limit is Q = cbar^2 int J^2 - cbar
 J(1)^2 - eta' Xi^{-1} eta + eta_0' Xi_0^{-1} eta_0 = cbar^2 V_g + ell' A ell, V_g the denominator of the GLS-detrended
 statistic and A = C - cbar^2 B_g (the construction of `prep_gls` with another numerator; for a linear trend A is
-(1 - cbar) J_g(1)^2).  The test rejects for small Q.
+(1 - cbar) J_g(1)^2).  The test rejects for small Q.  With `weight_first(D)` the statistic of Elliott (1999): `pt_weighted`.
 """
 function prep_pt(D::Determ, cbar::Float64)
     (cbar < 0 && isfinite(cbar)) || throw(ArgumentError("the point-optimal statistic needs cbar < 0 (a finite number)"))
+    D.detrend == :weighted && return pt_weighted(D, cbar)[1]
     K = nreg(D); np = npc(D); deg = size(D.C[1], 1) - 1; br = copy(D.br)
     rows = [permutedims(dval(D, 0.0))]
     for dl in jumpsizes(D)[2]; push!(rows, permutedims(dl)); end
@@ -55,6 +56,43 @@ function prep_pt(D::Determ, cbar::Float64)
     Dv = Ae.values[keepA]; L = Ae.vectors[:, keepA]
     Prep(D, k, p, nj, N, size(F[1], 1) - 1, br, g, jl, C, Bg, L, Dv, length(Dv), count(>(0), Dv), count(<(0), Dv), Gd, zeros(N), offs, cbar)
 end
+"""
+    pt_weighted(D, cbar) -> (P, Qx)
+
+The point-optimal statistic with the first observation weighted (`weight_first`; Elliott 1999), {S(abar) - abar S(1)}/s^2
+with S(a) the sum of squared residuals of the GLS regression whose first observation has the weight (1 - a^2)^{1/2}: the
+test that is most powerful against a stationary start, for a design with an intercept (the proposition on the
+point-optimal statistic under a stationary start of the working paper).  With H, H_x, Psi and delta as in `prep_gls` and
+`model_gls_weighted` for the weighted first observation (all continuous directions), H_0 the matrix H_x at cbar = 0 and Psi_0 =
+int delta' delta'', the limit is cbar^2 int J^2 + ell_x' Q_x ell_x, ell_x = (ell, J(0)),
+
+    Q_x = -cbar (e_1 e_1' + e_0 e_0') - H_x' Psi^{-1} H_x + H_0' Psi_0^+ H_0,
+
+the constant having no derivative (hence the pseudo-inverse).  P has the matrix without the row and column of J(0), that of
+the zero start, and a zero denominator matrix.
+"""
+function pt_weighted(D::Determ, cbar::Float64)
+    span_has_constant(D; tol = 1e-9) || throw(ArgumentError(PT_WEIGHT_MSG * "; $(D.name) has no intercept"))
+    q = gls_parts(D, cbar); np = npc(D); N = q.N + 1; iz = (2 + q.nj):q.N
+    Hx = [q.H q.hx]; H0 = copy(Hx)
+    H0[:, 1] .+= cbar .* q.delta1; H0[:, iz] .-= cbar^2 .* q.Phid; H0[:, N] .+= cbar .* q.delta0
+    Psi0 = gram(q.Cd1, D.br, D.loc)
+    Q = -(Hx' * (q.Psi \ Hx)) .+ H0' * (pinv(Psi0; atol = 1e-9 * max(1.0, maximum(abs, Psi0))) * H0)
+    Q[1, 1] -= cbar; Q[N, N] -= cbar; Q = (Q .+ Q') ./ 2
+    A = Q[1:q.N, 1:q.N]; Dv, L = eigkeep(A)
+    P = Prep(D, q.k, q.p, q.nj, q.N, size(q.g[1], 1) - 1, copy(D.br), q.g, q.jl, A, zeros(q.N, q.N), L, Dv, length(Dv), count(>(0), Dv), count(<(0), Dv), q.Gd,
+             zeros(q.N), [poff(D, j) for j in 1:np], cbar)
+    P, Q
+end
+const PT_WEIGHT_MSG = "the point-optimal statistic with the first observation weighted (weight_first) needs a constant in the span of the trend functions: without it the law at the unit root depends on the first observation"
+"""the model of the point-optimal statistic against cbar: the zero start, or with `weight_first(D)` the stationary one (J(0) ~
+N(0, -1/(2c)))"""
+function pt_model(D::Determ, cbar::Float64, start::Symbol = :zero)
+    start == :stationary || return model(prep_pt(D, cbar))
+    (cbar < 0 && isfinite(cbar)) || throw(ArgumentError("the point-optimal statistic needs cbar < 0 (a finite number)"))
+    P, Q = pt_weighted(D, cbar); Dv, L = eigkeep(Q); N = P.N + 1
+    Model(P, :stationary, 0.0, N, Q, zeros(N, N), L, Dv, length(Dv), count(>(0), Dv), count(<(0), Dv), 0.5, zeros(N), 0.5)
+end
 """the characteristic function of Q under c on the grid of the Gil-Pelaez rule (u = sinh(v), N steps to umax): Q = U + 1/2 +
 cbar^2 V, so that E exp(iuQ) = e^{iu/2} M(iu, iu cbar^2), the square root of the determinant continued along u from the origin"""
 struct QGrid; u::Vector{Float64}; w::Vector{Float64}; lM::Vector{ComplexF64}; end
@@ -87,11 +125,12 @@ cbar from -10 to -30) and above 3000 for its power.  Above the unit root the law
 below PT_EDGE the functions refuse (a larger N, which shrinks h, extends them).
 """
 const PT_EDGE = 3.3
-function qgrid(P::Prep, cbar::Float64, c::Float64; N::Int = 60000, umax::Float64 = 4000.0)
+qgrid(P::Prep, cbar::Float64, c::Float64; kw...) = qgrid(model(P), cbar, c; kw...)
+function qgrid(Mo::Model, cbar::Float64, c::Float64; N::Int = 60000, umax::Float64 = 4000.0)
     # (c = +-Inf did not return, and umax = Inf gives an infinite step)
     isfinite(c) || throw(ArgumentError("the point-optimal statistic: c must be a finite real scalar"))
     (umax > 0 && isfinite(umax)) || throw(ArgumentError("the point-optimal statistic: umax must be a positive finite number"))
-    Mo = model(P); u, w = gpgrid(N, umax)
+    u, w = gpgrid(N, umax)
     d = blas1f(() -> qedge(Mo, cbar, c), dense_la(Mo)); h = asinh(umax) / N
     d / h >= PT_EDGE || throw(ArgumentError("the point-optimal statistic at c = $c, cbar = $cbar: the transform of Q has a singularity at $(round(d, sigdigits = 3)) from the real line, which the grid of the inversion (step $(round(h, sigdigits = 3)) near the origin) does not resolve (far above the unit root); it needs N >= $(ceil(Int, PT_EDGE * asinh(umax) / d))"))
     L0 = Vector{ComplexF64}(undef, N + 1); LD = Vector{ComplexF64}(undef, N + 1)
@@ -157,9 +196,9 @@ evaluation can slow down by orders of magnitude (11 s a value for Perron's model
 """
 const PT_INV_CMAX = 4.0
 """the transform of the point-optimal statistic at c for the single inversion (the checks of `qgrid`)"""
-function pt_transform(D::Determ, cbar::Real, c::Real)
+function pt_transform(D::Determ, cbar::Real, c::Real, start::Symbol = :zero)
     isfinite(c) || throw(ArgumentError("the point-optimal statistic: c must be a finite real scalar"))
-    ptcf(prep_pt(D, Float64(cbar)), Float64(c))
+    DetCF(pt_model(D, Float64(cbar), start), Float64(c))
 end
 """the values of f(F, q) at the points qs (F the transform of the point-optimal statistic), with the error estimates and
 the warning where they exceed the tolerance"""
@@ -170,6 +209,16 @@ function pt_values(f, fn::String, F::DetCF, cbar::Real, qs::AbstractVector, tol:
     bad > 0 && @warn "$fn: the error estimate of the single inversion exceeds the tolerance $tol at $bad of $(length(E)) points (largest $(maximum(E))); method = :grid gives the inversion on the fixed grid"
     err ? (P, E) : P
 end
+"""the start of the point-optimal functions, :zero or, with `weight_first`, :stationary (c < 0): an ArgumentError for another one"""
+function pt_start(fn::String, D::Determ, start::Symbol, gamma0::Real, c::Real = -1.0)
+    start in (:zero, :fixed, :stationary) || throw(ArgumentError("$fn: start must be :zero, :fixed or :stationary"))
+    (start == :zero || (start == :fixed && gamma0 == 0)) && return :zero
+    D.detrend == :weighted || throw(ArgumentError("$fn: " * PT_START_MSG))
+    start == :fixed && throw(ArgumentError("$fn: the point-optimal statistic with the first observation weighted (weight_first) takes start = :zero or :stationary, not a fixed start that is not zero"))
+    c >= 0 && throw(ArgumentError("$fn: the stationary start needs c < 0"))
+    :stationary
+end
+const PT_START_MSG = "the point-optimal statistic is implemented for the zero start only: it is a quadratic form of its own and not a function of the pair (U_g, V_g) of the GLS-detrended t-ratio, for which the stationary start is computed, and its transform has no term for a start; start = :fixed (gamma0 != 0) and start = :stationary are not supported (the test of Elliott, 1999, against a stationary start is that of weight_first(D))"
 """
     pt_cdf(D, qs, cbar, c = 0; method = :auto, tol = 1e-12, err = false, N, umax) -> P
 
@@ -184,26 +233,34 @@ beyond which the grid of before computes.  `method = :grid` (or N, umax given) i
 grid of before, refused where the grid does not resolve the
 transform (`PT_EDGE`: far above the unit root, with a linear trend at cbar = -13.5 from about c = 3.7) and at points q
 beyond its range (`ptF`: |q| > 1000 with the default grid).
+
+`weight_first(D)` in place of D is the point-optimal statistic of Elliott (1999), whose GLS regression weights the first
+observation by (1 - abar^2)^{1/2}, for every design with an intercept (`pt_weighted`): start = :stationary (c < 0) is then
+the start J(0) ~ N(0, -1/(2c)), and at the unit root the law does not depend on the start.
 """
-function pt_cdf(D::Determ, qs::AbstractVector, cbar::Real, c::Real = 0.0; method::Symbol = :auto, N = nothing, umax = nothing, tol::Real = BK.TOL, err::Bool = false)
+function pt_cdf(D::Determ, qs::AbstractVector, cbar::Real, c::Real = 0.0; method::Symbol = :auto, N = nothing, umax = nothing, tol::Real = BK.TOL, err::Bool = false,
+                start::Symbol = :zero, gamma0::Real = 0.0)
+    st = pt_start("pt_cdf", D, start, gamma0, c)
     m, Ng, ug = pt_method(method, N, umax, c)
     if m === :grid
-        G = qgrid(prep_pt(D, Float64(cbar)), Float64(cbar), Float64(c); N = Ng, umax = ug)
+        G = qgrid(pt_model(D, Float64(cbar), st), Float64(cbar), Float64(c); N = Ng, umax = ug)
         v = [ptF(G, Float64(q))[1] for q in qs]
         return err ? (v, fill(NaN, length(v))) : v
     end
-    pt_values(pt_cdf1, "pt_cdf", pt_transform(D, cbar, c), cbar, qs, Float64(tol), err)
+    pt_values(pt_cdf1, "pt_cdf", pt_transform(D, cbar, c, st), cbar, qs, Float64(tol), err)
 end
 """the limiting density of the point-optimal statistic at qs (arguments as in `pt_cdf`; the single inversion by default,
 the density of a quadratic form by one integral of the real part of its transform, `pt_pdf1`)"""
-function pt_pdf(D::Determ, qs::AbstractVector, cbar::Real, c::Real = 0.0; method::Symbol = :auto, N = nothing, umax = nothing, tol::Real = BK.TOL, err::Bool = false)
+function pt_pdf(D::Determ, qs::AbstractVector, cbar::Real, c::Real = 0.0; method::Symbol = :auto, N = nothing, umax = nothing, tol::Real = BK.TOL, err::Bool = false,
+                start::Symbol = :zero, gamma0::Real = 0.0)
+    st = pt_start("pt_pdf", D, start, gamma0, c)
     m, Ng, ug = pt_method(method, N, umax, c)
     if m === :grid
-        G = qgrid(prep_pt(D, Float64(cbar)), Float64(cbar), Float64(c); N = Ng, umax = ug)
+        G = qgrid(pt_model(D, Float64(cbar), st), Float64(cbar), Float64(c); N = Ng, umax = ug)
         v = [ptF(G, Float64(q))[2] for q in qs]
         return err ? (v, fill(NaN, length(v))) : v
     end
-    pt_values(pt_pdf1, "pt_pdf", pt_transform(D, cbar, c), cbar, qs, Float64(tol), err)
+    pt_values(pt_pdf1, "pt_pdf", pt_transform(D, cbar, c, st), cbar, qs, Float64(tol), err)
 end
 """
     pt_quantile(D, p, cbar; method = :auto, tol = 1e-12, N, umax) -> q
@@ -212,7 +269,9 @@ The p-quantile at c = 0 of the limit of the point-optimal statistic against cbar
 (it rejects for small values).  By default regula falsi on the single inversion of Bao and Kan, with the transform values
 along the ray kept across the search (`pt_quantile1`); method = :grid Newton's method on the fixed grid (`ptquantile`).
 """
-function pt_quantile(D::Determ, p::Real, cbar::Real; method::Symbol = :auto, N = nothing, umax = nothing, tol::Real = BK.TOL)
+function pt_quantile(D::Determ, p::Real, cbar::Real; method::Symbol = :auto, N = nothing, umax = nothing, tol::Real = BK.TOL,
+                     start::Symbol = :zero, gamma0::Real = 0.0)
+    pt_start("pt_quantile", D, start, gamma0)               # (at the unit root the law of the weighted statistic does not depend on the start)
     0 < p < 1 || throw(ArgumentError("pt_quantile: p must lie in (0, 1)"))
     m, Ng, ug = pt_method(method, N, umax)
     m === :grid && return ptquantile(qgrid(prep_pt(D, Float64(cbar)), Float64(cbar), 0.0; N = Ng, umax = ug), p)
@@ -222,19 +281,21 @@ end
     pt_power(D, cbar, c; level = 0.05, method = :auto, tol = 1e-12, N, umax) -> (b, power)
 
 The critical value b of the level-`level` point-optimal test against cbar and its limiting power at c (the single inversion
-by default, as `pt_cdf` and `pt_quantile`).
+by default, as `pt_cdf` and `pt_quantile`).  With `weight_first(D)` the start of the power may be :stationary.
 """
-function pt_power(D::Determ, cbar::Real, c::Real; level::Real = 0.05, method::Symbol = :auto, N = nothing, umax = nothing, tol::Real = BK.TOL)
+function pt_power(D::Determ, cbar::Real, c::Real; level::Real = 0.05, method::Symbol = :auto, N = nothing, umax = nothing, tol::Real = BK.TOL,
+                  start::Symbol = :zero, gamma0::Real = 0.0)
+    st = pt_start("pt_power", D, start, gamma0, c)
     0 < level < 1 || throw(ArgumentError("pt_power: the level must lie in (0, 1)"))
     m, Ng, ug = pt_method(method, N, umax, c)
-    P = prep_pt(D, Float64(cbar))
+    P = prep_pt(D, Float64(cbar)); Mc = st == :zero ? model(P) : pt_model(D, Float64(cbar), st)
     if m === :grid
         b = ptquantile(qgrid(P, Float64(cbar), 0.0; N = Ng, umax = ug), level)
-        return b, ptF(qgrid(P, Float64(cbar), Float64(c); N = Ng, umax = ug), b)[1]
+        return b, ptF(qgrid(Mc, Float64(cbar), Float64(c); N = Ng, umax = ug), b)[1]
     end
     isfinite(c) || throw(ArgumentError("the point-optimal statistic: c must be a finite real scalar"))
     b = pt_quantile1(ptcf(P, 0.0), Float64(cbar), Float64(level), Float64(tol))[1]
-    b, pt_cdf1(ptcf(P, Float64(c)), Float64(cbar), b, Float64(tol))[1]
+    b, pt_cdf1(DetCF(Mc, Float64(c)), Float64(cbar), b, Float64(tol))[1]
 end
 """
     pt_envelope(D, cs; level = 0.05, method = :auto, ...) -> P
@@ -242,11 +303,17 @@ end
 The Gaussian power envelope for the design D at each c in cs: the power at c of the point-optimal test against cbar = c
 (level for c >= 0).  For no deterministic terms, an intercept and a linear trend it is `power_envelope` (to 1e-8).  By
 default by the single inversion of Bao and Kan (`pt_power`); method = :grid (or N, umax) the fixed grid of before.
+
+`pt_envelope(weight_first(D), cs; start = :stationary)` is the envelope under a stationary start (Elliott 1999), for every
+design with an intercept; with `weight_first` that start has to be named, since under another one the test is not the most
+powerful.
 """
-function pt_envelope(D::Determ, cs::AbstractVector; level::Real = 0.05, kw...)
+function pt_envelope(D::Determ, cs::AbstractVector; level::Real = 0.05, start::Symbol = :zero, gamma0::Real = 0.0, kw...)
+    D.detrend == :weighted && start != :stationary && throw(ArgumentError("pt_envelope: with the first observation weighted (weight_first) the envelope is that under the stationary start: give start = :stationary"))
+    pt_start("pt_envelope", D, start, gamma0)
     0 < level < 1 || throw(ArgumentError("pt_envelope: the level must lie in (0, 1)"))
     # (NaN at NaN, where it gave the level; 1 at -Inf, the limit)
-    [isnan(c) ? NaN : c == -Inf ? 1.0 : Float64(c) < 0 ? pt_power(D, Float64(c), Float64(c); level, kw...)[2] : Float64(level) for c in cs]
+    [isnan(c) ? NaN : c == -Inf ? 1.0 : Float64(c) < 0 ? pt_power(D, Float64(c), Float64(c); level, start, gamma0, kw...)[2] : Float64(level) for c in cs]
 end
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -402,6 +469,7 @@ end
 
 The limit of P(MZ_alpha <= y) for the modified coefficient statistic of Ng and Perron with the data GLS-detrended at
 cbar = gls: its limit is that of the coefficient statistic of the GLS-detrended regression, (U - c0 V)/V (`coef_cdf`).
+start = :stationary (c < 0) as in `dist_cdf`.
 """
 mza_cdf(D::Determ, ys::AbstractVector, c::Real = 0.0; gls::Real = -13.5, kw...) = coef_cdf(D, ys, c; gls = Float64(gls), kw...)
 """the p-quantile of the limit of MZ_alpha (arguments as in `mza_cdf`; y0 the start of the search)"""
@@ -410,15 +478,16 @@ mza_quantile(D::Determ, p::Real, c::Real = 0.0; gls::Real = -13.5, y0::Real = -2
     msb_cdf(D, xs, c = 0; gls = -13.5) -> F
 
 The limit of P(MSB <= x) for the statistic MSB of Ng and Perron (Stock's modified Sargan-Bhargava statistic) with the data
-GLS-detrended at cbar = gls: MSB => sqrt(V_g), so that F(x) = P(V_g <= x^2) (`v_cdf`).
+GLS-detrended at cbar = gls: MSB => sqrt(V_g), so that F(x) = P(V_g <= x^2) (`v_cdf`).  start = :stationary (c < 0) as in
+`dist_cdf`.
 """
 msb_cdf(D::Determ, xs::AbstractVector, c::Real = 0.0; gls::Real = -13.5, kw...) =
     [x <= 0 ? (isnan(x) ? NaN : 0.0) : v_cdf(D, [Float64(x)^2], c; gls = Float64(gls), kw...)[1] for x in xs]
 """the p-quantile of the limit of MSB (by bisection on its distribution function; it rejects for small values)"""
-function msb_quantile(D::Determ, p::Real, c::Real = 0.0; gls::Real = -13.5)
+function msb_quantile(D::Determ, p::Real, c::Real = 0.0; gls::Real = -13.5, kw...)
     0 < p < 1 || throw(ArgumentError("msb_quantile: p must lie in (0, 1)"))
     lo, hi = 1e-4, 1.0
-    while v_cdf(D, [hi], c; gls = Float64(gls))[1] < p; hi *= 2; end
-    for _ in 1:60; m = (lo + hi) / 2; v_cdf(D, [m], c; gls = Float64(gls))[1] > p ? (hi = m) : (lo = m); end
+    while v_cdf(D, [hi], c; gls = Float64(gls), kw...)[1] < p; hi *= 2; end
+    for _ in 1:60; m = (lo + hi) / 2; v_cdf(D, [m], c; gls = Float64(gls), kw...)[1] > p ? (hi = m) : (lo = m); end
     sqrt((lo + hi) / 2)
 end

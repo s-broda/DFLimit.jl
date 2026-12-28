@@ -2,7 +2,7 @@
 # which the regime calls take from `DFDet.STEP_MIN[]` regimes on.
 #
 # 1. The choice of the model: `VolModel` below the threshold, `StepModel` from it on; the seasonal statistics keep
-#    `VolModel`; the fixed start is refused by either.
+#    `VolModel`; a fixed start takes `VolModel` at any number.
 # 2. The two routes against each other at 18 and 55 regimes: the determinant at complex and real arguments (also with
 #    the terminal value b_1 = 0, the form of the paper), t_*, the distribution function, the density and the 5% point,
 #    for the linear trend, a break in level and slope (on and off a regime date), the statistic that detrends first, GLS
@@ -34,7 +34,8 @@ roughpath(B::Int) = volpath(collect(1:B-1) ./ B, [exp(1.3 * sin(1.7k) + 0.6 * co
     @test DD.vol_args("f", D, -3.0, :stationary, 0.0, nothing, roughpath(9), :auto) isa DD.StepModel
     @test DD.vol_args("f", perron(:B, 0.4), 0.0, :zero, 0.0, -17.0, roughpath(9), :auto) isa DD.StepModel
     @test DD.vol_args("f", D, 0.0, :zero, 0.0, nothing, volpath(Float64[]), :auto) === nothing
-    @test occursin("fixed start", errmsg(() -> dist_cdf(D, [-3.0], -2.0; vol = roughpath(9), start = :fixed, gamma0 = 1.0)))
+    @test occursin("fixed start", errmsg(() -> DD.vol_args("f", D, -2.0, :fixed, 1.0, nothing, roughpath(9), :auto)))
+    @test DD.vol_args("f", D, -2.0, :fixed, 1.0, nothing, roughpath(9), :auto; fixed = true) isa DD.VolModel
     @test occursin("c < 0", errmsg(() -> dist_cdf(D, [-3.0], 0.0; vol = roughpath(9), start = :stationary)))
     @test onroute(() -> DD.vol_args("f", D, 0.0, :zero, 0.0, nothing, roughpath(40), :auto), typemax(Int)) isa DD.VolModel
     # the seasonal statistic with a path of many regimes: the same by its own route whatever the threshold

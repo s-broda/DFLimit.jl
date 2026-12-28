@@ -64,7 +64,13 @@ intercept and the linear trend it is the envelope of the classical construction 
 and Phillips and of Amsler and Lee (`lm_cdf(D, xs, c)`, `lm_quantile(D, p)`, `lm_power(D, cs)`; 5% value -3.0230 for
 the linear trend; for trend functions whose span contains the constant and a linear trend, an `ArgumentError` otherwise,
 `DFDet.span_has_constant`) and the companions of the GLS-detrended t-ratio, MZ_alpha (`mza_cdf(D, ys, c; gls)`,
-`mza_quantile`) and MSB (`msb_cdf(D, xs, c; gls)`, `msb_quantile`).
+`mza_quantile`) and MSB (`msb_cdf(D, xs, c; gls)`, `msb_quantile`), which take `start = :stationary` as the t-ratio
+does; the point-optimal functions have the zero start only.
+
+The point-optimal functions take `weight_first(D)` as well: the test of Elliott (1999), whose power at c = cbar,
+`pt_envelope(weight_first(D), cs; start = :stationary)`, is the Gaussian power envelope under a stationary start, for
+every design with an intercept. Without an intercept it is refused (the law at the unit root would depend on the first
+observation), as is a fixed start.
 
 ```julia
 julia> D = perron(:C, 0.5);                           # a break in level and slope at the middle of the sample

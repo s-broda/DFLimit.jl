@@ -950,7 +950,8 @@ end
 
 The Gaussian power envelope for the design D: for trend(-1) and trend(0) the classical case DK, for trend(1) the case DG
 (the point-optimal test with the data GLS-detrended at c), and for every other design the envelope of the general
-construction (`pt_envelope`: the point-optimal statistic of the design against cbar = c, by one inversion).
+construction (`pt_envelope`: the point-optimal statistic of the design against cbar = c, by one inversion).  With
+`weight_first(D)` and start = :stationary the envelope under a stationary start (Elliott 1999).
 """
 function power_envelope(c, D::DFDet.Determ; alpha::Real = 0.05, engine::Symbol = :auto, kw...)
     cas = isdesign(D, DFDet.trend(-1)) || isdesign(D, DFDet.trend(0)) ? "DK" : isdesign(D, DFDet.trend(1)) ? "DG" : nothing

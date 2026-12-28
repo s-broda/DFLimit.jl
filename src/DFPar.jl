@@ -17,7 +17,7 @@ module DFPar
 
 using LinearAlgebra
 using SpecialFunctions: erf, erfc
-using ..DFDet: mgfparts, MWork, startmodel, vol_args, fixE1, fixbuf, Model, model, prep_cached, Determ, dist_cdf_old, dist_pdf_old
+using ..DFDet: mgfparts, MWork, startmodel, vol_args, fixE1, fixbuf, Model, model, inner_model, prep_cached, Determ, dist_cdf_old, dist_pdf_old
 const TOP = parentmodule(parentmodule(@__MODULE__))          # DFLimit (its classical engine DFExact and case_spec)
 
 export parab2, pcdf, ppdf, pquantile
@@ -298,6 +298,12 @@ function cmaxfree(D, c, start, gamma0, gls)
     start == :stationary && c >= 0 && throw(ArgumentError("the stationary start needs c < 0"))
     model(prep_cached(D, gls), start, gamma0)
 end
+"""the largest |c gamma0| (int delta_0^2)^{1/2} (with regimes over omega_1) of GLS detrending with a fixed start that is in
+the denominator (`model_gls_fixed`), for c0 = 0 and for c0 != 0; for an intercept delta_0 = 1.  Up to it the values that pass
+the guards are within 1e-5 (dev/paper-parity/check_start.jl); beyond, with c0 != 0, F was off by up to 6e-4 on the turning
+side without a sign"""
+const GLS_FIXED_CG = 200.0
+const GLS_FIXED_CG0 = 50.0
 """
     parab2(D, c = 0; c0 = 0, start = :zero, gamma0 = 0, gls = nothing, vol = nothing, tol = 1e-13, zg = 2.0) -> PQ2
 
@@ -307,18 +313,28 @@ Nothing of Psi is computed here: the tables are built on first use.
 function parab2(D, c = 0.0; c0::Real = 0.0, start::Symbol = :zero, gamma0::Real = 0.0, gls = nothing, vol = nothing,
                 tol::Real = 1e-13, zg::Real = 2.0, ratio_up = nothing, phmax = nothing, ntau::Int = NTAU, interp = nothing, gsub::Int = 0)
     t0 = time_ns()
-    VM = vol === nothing ? nothing : vol_args("parab", D, c, start, gamma0, gls, vol, :auto)
+    VM = vol === nothing ? nothing : vol_args("parab", D, c, start, gamma0, gls, vol, :auto; fixed = true)
     # (one regime: vol_args leaves the model to the engine; a vector c is then its one value, as for dist_cdf)
     VM === nothing && !(c isa Real) && (c = Float64(only(unique(c))))
     Mo = VM === nothing ? (NOCMAX[] || (c isa Real && c > CP2MAX[]) ? cmaxfree(D, c, start, gamma0, gls) : startmodel(D, c, start, gamma0, gls)) : VM
     cc = VM === nothing ? Float64(c) : 0.0
-    fixed = Mo isa Model && Mo.start == :fixed
-    g02 = fixed ? Mo.g0^2 : 0.0; lam = 0.5 + (fixed ? Mo.kappa * g02 : 0.0)
+    fixed = Mo.start == :fixed                       # (a `Model`, or a `VolModel` with regimes)
+    g02 = fixed ? Mo.g0^2 : 0.0; lam = 0.5 + (fixed ? inner_model(Mo).kappa * g02 : 0.0)
     # a fixed start: the noncentral term g0^2 cf adds to the phase of the integrand in z a part (the start's mean shift)
     # that the panels' phase budget does not see; finer panels from |c g0| = 25 (Gauss ratio 2^(1/4), panel ratio 1.2,
     # phase 2 per panel) and from |c g0| = 80 (2^(1/6), 1.1, 1)
-    cg = fixed ? abs(minimum(c) * Mo.g0) : 0.0
-    lvl = cg >= 80 ? 2 : cg >= 25 ? 1 : 0
+    # (with regimes the start counts in units of the standard deviation of the first one, gamma0/omega_1, and the finer
+    # panels without the interpolation in z^2 are taken always, the finest from 60 on: by the thresholds above one law in
+    # a hundred with |c| gamma0/omega_1 <= 25 was left unresolved, with F off by up to 7e-2; dev/paper-parity)
+    cg = fixed ? abs(minimum(c) * Mo.g0) / (VM === nothing ? 1.0 : VM.vol.om[1]) : 0.0
+    shifted = fixed && inner_model(Mo).cq != 0       # (GLS detrending, the start in the denominator: `model_gls_fixed`)
+    if shifted
+        Mi = inner_model(Mo); cgd = cg * norm(Mi.P.B * Mi.yb .- Mi.bq ./ 2); cgm = c0 == 0 ? GLS_FIXED_CG : GLS_FIXED_CG0     # (the norm: s, |s|^2 = int delta_0^2)
+        cgd <= cgm * (1 + 1e-12) ||              # (the margin: a value at the limit itself does not depend on the rounding of the norm)
+            throw(ArgumentError("GLS detrending with a fixed start and trend functions that do not vanish at the origin: the largest |c| times |gamma0| " *
+            "(int delta_0^2)^{1/2}, delta_0 the function of the span that is one at the origin (with regimes over omega_1), must be at most $(GLS_FIXED_CG), and $(GLS_FIXED_CG0) with c0 != 0; it is $(round(cgd; sigdigits = 4)) here"))
+    end
+    lvl = cg >= (VM === nothing ? 80 : 60) ? 2 : cg >= 25 || (fixed && VM !== nothing) ? 1 : 0
     gsub == 0 && (gsub = !fixed ? 1 : (2, 4, 6)[lvl+1])   # (a fixed start: ratio sqrt 2 at least, see FINDINGS)
     ratio_up === nothing && (ratio_up = (1.5, 1.2, 1.1)[lvl+1])
     phmax === nothing && (phmax = (4.0, 2.0, 1.0)[lvl+1])
@@ -326,7 +342,13 @@ function parab2(D, c = 0.0; c0::Real = 0.0, start::Symbol = :zero, gamma0::Real 
     # error is multiplied by the noncentral exponent g0^2 cf, of the order (c g0)^2 / 2 (F off by 5e-10 and the density by
     # 3e-6 near q = 0 for a linear trend, c = -25, g0 = 2.5; tables unresolved for an intercept, c = -60 to -70)
     interp === nothing && (interp = lvl == 0)
-    G = grid2(Mo, cc, fixed, g02, Float64(tol), Float64(zg), Float64(ratio_up), Float64(phmax), ntau, interp, gsub)
+    if shifted
+        # the start adds Vm = g0^2 Im cf'(0) to the mean of V, and the transform the factor exp(i z^2 Vm) about: the geometric
+        # panels end at z = 1 (above it `grid2` counts that phase), the last of them with at most 6 radians of it
+        W = MWork(Mo); Vm = g02 * abs(imag(mgfparts(Mo, cc, complex(0.0, 1e-4), W)[4].cf)) / 1e-4
+        zg = min(zg, 1.0); gsub = clamp(ceil(Int, 2 * log(2) * Vm / 6), gsub, 40)
+    end
+    G = grid2(Mo, cc, fixed, g02, Float64(tol), Float64(zg), Float64(ratio_up), Float64(phmax), ntau, interp, gsub, shifted)
     t2 = time_ns()
     kw = (; c0, start, gamma0, gls, vol)
     pk = peakroots(G.C, G.z, G.r, VM === nothing && c > 0)
@@ -403,7 +425,7 @@ end
 
 "the grid in z and the data at its nodes (see `parab2`)"
 function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Float64, ratio_up::Float64, phmax::Float64,
-               ntau::Int, interp::Bool, gsub::Int)
+               ntau::Int, interp::Bool, gsub::Int, shifted::Bool = false)
     nt = Threads.nthreads(); Ws = [MWork(Mo) for _ in 1:nt]
     tp = 1e-6; p1 = mgfparts(Mo, cc, complex(0.0, tp), Ws[1]); r = length(p1[3])
     EV = -imag(p1[2]) / (2tp)                       # log D_V = -2 t E V + ... (the probe well inside |t| << 1/E V)
@@ -463,6 +485,9 @@ function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Flo
     while true
         n = length(zz)
         rate = abs(imag(LL[n]) - imag(LL[n-1])) / (2 * (zz[n] - zz[n-1])) + 0.05
+        # (GLS detrending with a fixed start that is in the denominator, `model_gls_fixed`: far below the unit root V is
+        # concentrated near J(0)^2 int delta_0^2, and the phase g0^2 Im cf of the start's mean shift is the larger one)
+        shifted && (rate += g02 * abs(imag(CF[n]) - imag(CF[n-1])) / (zz[n] - zz[n-1]))
         h = min(zlo * (ratio_up - 1), phmax / rate)
         zhi = zlo + h
         for g in 1:NG; zn[g] = (zlo + zhi) / 2 + h / 2 * GX[g]; end
@@ -2757,6 +2782,13 @@ end
 engine for a classical design, the general engine's inversion on paths otherwise or where the classical one refuses; a
 warning, once for each case, that names the case and the engine (`handwarn`)"""
 function handval(Q::PQ2, q::Float64, kind::Int)
+    # (a fixed start under regimes, or with GLS detrending in the denominator (kappa = 0): the inversion on paths does not
+    # compute the first and fails for the second where the guard trips, so there is no value)
+    if Q.g02 != 0 && (haskey(Q.kw, :vol) || (Q.kw.gls !== nothing && Q.lam == 0.5))
+        @warn("the t-ratio's distribution, $(Q.D.name), c = $(Q.c), c0 = $(Q.c0), gamma0 = $(Q.kw.gamma0)" * (haskey(Q.kw, :vol) ? " with regimes" : ", gls = $(Q.kw.gls)") *
+              ": the formula along parabolas $(guardwhy(Q)) here; NaN is returned", maxlog = 1, _id = hash((Q.D.name, Q.c, Q.c0, Q.kw, :nanfix)))
+        return NaN
+    end
     Q.neng += 1; cas = classical_case(Q); g0 = Q.kw.start == :fixed ? Float64(Q.kw.gamma0) : 0.0
     if cas !== nothing
         try

@@ -49,6 +49,7 @@ fdesign
 ltrend
 design_from_matrix
 detrend_first
+weight_first
 jumps
 ```
 
@@ -155,6 +156,7 @@ DFLimit.DFDet.Prep
 DFLimit.DFDet.Model
 DFLimit.DFDet.model
 DFLimit.DFDet.prep_gls
+DFLimit.DFDet.model_gls_stat
 DFLimit.DFDet.regmat
 DFLimit.DFDet.Dval
 DFLimit.DFDet.Qf

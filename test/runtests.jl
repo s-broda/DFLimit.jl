@@ -607,6 +607,9 @@ end
 end
 Base.include(Module(), joinpath(@__DIR__, "general", "line.jl"))   # the line integral of the general designs of rank one or two
 Base.include(Module(), joinpath(@__DIR__, "parabola.jl"))          # the t-ratio's distribution functions on the formula along parabolas
+Base.include(Module(), joinpath(@__DIR__, "glsstart.jl"))          # GLS detrending with the stationary start
+Base.include(Module(), joinpath(@__DIR__, "paper_parity.jl"))      # the starts of the paper for the other statistics and under regimes
+Base.include(Module(), joinpath(@__DIR__, "weightfirst.jl"))       # GLS detrending with the first observation weighted
 # the extensions of the limit: volatility and persistence regimes, a normal component (covariates, the predictive
 # regression), seasonal unit roots; the reference values of the ports (test/ref/ext_ref.txt, dev/ext_ref.jl); and the
 # regimes with GLS detrending, detrending first and a normal or fixed start against the prototype of the lead paper

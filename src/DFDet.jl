@@ -33,7 +33,7 @@ using StaticArrays: SMatrix, SVector, MMatrix, MVector
 export Determ, trend, perron, Prep, prep, prep_gls, Model, model, Qf, sigma, mgfparts, tparts, logMtilde, rootpath, Dval, logmgf, tstar, linepath, rootinfo,
        CPath, cpath, contour_eval, dist_cdf, dist_pdf, dist_quantile, simulate_tratio,
        coef_cdf, coef_pdf, coef_quantile, coef_cdf_gp, dist_moments, local_power, fdesign, ltrend, design_from_matrix, regmat, jumps, simulate_gls,
-       detrend_first, simulate_first, variance_profile,
+       detrend_first, weight_first, simulate_first, variance_profile,
        XSpec, contour_eval_specs, lin_cdf, lin_pdf, lin_quantile, v_cdf, v_pdf, power_envelope, adfmax_cdf, adfmax_pdf, adfmax_quantile,
        region_prob, empty_caches!
 
@@ -62,14 +62,15 @@ A regressor is left-continuous at a break: piece j covers `br[j] < r <= br[j+1]`
 level-shift dummy 1{r > lambda} is 0 at r = lambda, as 1{t > T_B} in the regression.  Determ(br, C, name, true): the
 coefficients are those of the local variable r - br[j] on piece j (the form `fdesign` builds, well conditioned at high
 degree on short pieces).  The last field is the statistic: :onestep, the t-ratio of y_{t-1} in the regression of y_t on
-d(t/n) and y_{t-1} (the default), or :first, the statistic that detrends first (`detrend_first`).
+d(t/n) and y_{t-1} (the default), :first, the statistic that detrends first (`detrend_first`), or :weighted, GLS
+detrending with the first observation weighted as under a stationary start (`weight_first`).
 """
 struct Determ
     br::Vector{Float64}
     C::Vector{Matrix{Float64}}
     name::String
     loc::Bool
-    detrend::Symbol             # :onestep (y_t on d(t/n) and y_{t-1}) or :first (detrend first, `detrend_first`)
+    detrend::Symbol             # :onestep (y_t on d(t/n) and y_{t-1}), :first (`detrend_first`) or :weighted (`weight_first`)
 end
 Determ(br::Vector{Float64}, C::Vector{Matrix{Float64}}, name::String) = Determ(br, C, name, false, :onestep)
 Determ(br::Vector{Float64}, C::Vector{Matrix{Float64}}, name::String, loc::Bool) = Determ(br, C, name, loc, :onestep)
@@ -360,12 +361,41 @@ Perron's models A and C); for a break in the slope alone (model B, the trend joi
 that detrends first is the valid one.  Its limit is U_d/sqrt(V) with the same V and U_d = U - m' G^{-1} int d' Jtilde (d'
 the piecewise derivative, Jtilde = J - d' G^{-1} m the projection residual), so that U_d + 1/2 = ell' A_d ell with A_d equal
 to A except in the block of z, which is sym((Pm Phi_n)(Pm Phi_d)) instead of sym(Pm Phi_n) (`prep`).  For a continuous d,
-U_d + 1/2 = (Jtilde(1)^2 - Jtilde(0)^2)/2, of rank two; for a span closed under differentiation A_d = A.  Zero start only;
-the distribution function, the density, the quantiles, local power, a local null value c0 and the coefficient statistic
-are supported (and validated by `scripts/check_detrend_first.jl`); moments and the fixed and the stationary start are
-refused, and GLS detrending detrends first already.  `simulate_tratio` simulates the two-step regression for such a design.
+U_d + 1/2 = (Jtilde(1)^2 - Jtilde(0)^2)/2, of rank two; for a span closed under differentiation A_d = A.  With a
+stationary start J(0) enters the numerator as in the one-step regression, by J(0) b' ell - J(0)^2/2, with A_d in place of
+A (the corollary on a normal start of the lead paper).  The distribution function, the density, the quantiles, local
+power, a local null value c0 and the coefficient statistic are supported; moments are refused, and GLS
+detrending detrends first already.  A fixed start J(0) = gamma0 enters by the shift y with 2 A_d y = b (`fixed_shift`).  `simulate_tratio` simulates the two-step regression for such a design.
 """
-detrend_first(D::Determ) = Determ(D.br, D.C, D.name * " (detrended first)", D.loc, :first)
+function detrend_first(D::Determ)
+    D.detrend == :weighted && throw(ArgumentError(WEIGHT_DETREND_MSG))
+    Determ(D.br, D.C, D.name * " (detrended first)", D.loc, :first)
+end
+
+const WEIGHT_DETREND_MSG = "detrend_first(D): D is a design of weight_first, whose weight belongs to the regression of GLS detrending; the statistic that detrends first has no such regression"
+const WEIGHT_GLS_MSG = "weight_first(D) weights the first observation of the regression of GLS detrending: give gls = cbar with it"
+const WEIGHT_FIXED_MSG = "GLS detrending with the first observation weighted (weight_first): a fixed start that is not zero is not implemented (its limit is not derived); start = :zero and :stationary are"
+"""
+    weight_first(D) -> Determ
+
+The design D for GLS detrending with the first observation weighted as under a stationary start (Elliott 1999): with
+gls = cbar and abar = 1 + cbar/n, beta^ is the least squares coefficient of ((1 - abar^2)^{1/2} y_1, y_2 - abar y_1, ...,
+y_n - abar y_{n-1}) on the trend functions transformed in the same way, where `gls = cbar` with D itself gives the first
+observation the weight one (Elliott, Rothenberg and Stock 1996).  The rest of the statistic is the same.  Used wherever a
+design is taken together with `gls`:
+
+    dist_cdf(weight_first(trend(0)), x, c; gls = -10, start = :stationary)
+
+The limit is U_E/V_E^{1/2}, U_E = (J_E(1)^2 - J_E(0)^2 - 1)/2, V_E = int J_E^2 (`gls_parts`), for any design, whatever
+the values of its trend functions at the origin, with a zero start and with the stationary one, and with regimes (vol).
+A fixed start that is not zero is refused.  With trend functions that vanish at the origin and a zero start the law is
+that of D itself.  Without `gls` the design is refused, and so is `detrend_first` of it.  `simulate_gls` simulates the
+regression.
+"""
+function weight_first(D::Determ)
+    D.detrend == :first && throw(ArgumentError(FIRST_GLS_MSG))
+    D.detrend == :weighted ? D : Determ(D.br, D.C, D.name * " (first observation weighted)", D.loc, :weighted)
+end
 
 """whether the span of the regressors of D is closed under (piecewise) differentiation: the residuals of d' after projection
 on span d vanish (the Gram matrix R of `kappa_span`, relative to int d' d'^T)"""
@@ -496,6 +526,7 @@ regression has a dummy for the observation after each jump.
 jumps(D::Determ) = jumpsizes(D)[1]
 
 function prep(D::Determ)
+    D.detrend == :weighted && throw(ArgumentError(WEIGHT_GLS_MSG))
     D.detrend in (:onestep, :first) || throw(ArgumentError("the statistic of the design must be :onestep or :first"))
     K = nreg(D); np = npc(D); deg = size(D.C[1], 1) - 1; br = copy(D.br)
     jl, Dl = jumpsizes(D)
@@ -566,23 +597,61 @@ H = [psi(1), -varsigma_i, -(Phi_2 - cbar^2 Phi_d)], J_g(1) = a' ell with a = e_1
     B_g = -(H' Psi^{-1} Phi_d S + S' Phi_d' Psi^{-1} H) + H' Psi^{-1} G_d Psi^{-1} H   (S the z block, G_d = int delta delta').
 
 A_g has rank one: one positive root, no negative group (the inversion of the design without deterministic terms).  The
-Prep carries cbar (NaN for least squares detrending).  No fixed or stationary start.
+Prep carries cbar (NaN for least squares detrending).  These are the matrices of the zero start; the stationary start is
+`model_gls_stat`, a fixed one in `model_gls_fixed`.
+
+With the first observation weighted by (1 - abar^2)^{1/2} (`weight_first`; Elliott 1999) that observation is of the order of
+the others together in the directions that do not jump, so that these are the directions, without the condition d(0)' b =
+0, and it adds to the normal equations: Psi = int psi psi' - 2 cbar delta(0) delta(0)', eta gains the column -(delta'(0) +
+cbar delta(0)) of J(0), and U_g + 1/2 = (J_g(1)^2 - J_g(0)^2)/2 is a difference of two squares, a_1 = a above and a_0 = e_0 -
+H' Psi^{-1} delta(0), e_0 the unit vector of J(0).  The Prep has the matrices without the row and column of J(0), those of
+the zero start (one root of each sign, or a_0 = 0 and the matrices above where delta(0) = 0); `model_gls_weighted` has the
+others.
 """
 function prep_gls(D::Determ, cbar::Real)
+    q = gls_parts(D, cbar)
+    if q.k == 0
+        np = npc(D); deg = size(D.C[1], 1) - 1
+        A = fill(0.5, 1, 1); B = zeros(1, 1)
+        return Prep(D, 0, 0, 0, 1, deg, copy(D.br), [zeros(deg + 1, 0) for _ in 1:np], Float64[], A, B, ones(1, 1), [0.5], 1, 1, 0,
+                    zeros(0, 0), zeros(1), [poff(D, j) for j in 1:np], Float64(cbar))
+    end
+    A, B = gls_AB(q, q.H, q.weighted ? -(q.H' * (q.Psi \ q.delta0)) : zeros(0))
+    Dv, L = eigkeep(A)
+    Prep(D, q.k, q.p, q.nj, q.N, size(q.g[1], 1) - 1, copy(D.br), q.g, q.jl, A, B, L, Dv, length(Dv), count(>(0), Dv), count(<(0), Dv), q.Gd,
+         zeros(q.N), [poff(D, j) for j in 1:npc(D)], Float64(cbar))
+end
+"""the nonzero eigenvalues of the symmetric matrix A and their eigenvectors"""
+function eigkeep(A::Matrix{Float64})
+    Ae = eigen(Symmetric(A)); keep = abs.(Ae.values) .> 1e-10 * maximum(abs, Ae.values)
+    Ae.values[keep], Ae.vectors[:, keep]
+end
+"""the matrices A = (a_1 a_1' - a_0 a_0')/2 and B of `prep_gls` for eta = H ell (a0 empty: without a_0)"""
+function gls_AB(q, H::Matrix{Float64}, a0::Vector{Float64})
+    N = size(H, 2); iz = (2 + q.nj):q.N; PiH = q.Psi \ H
+    av = zeros(N); av[1] = 1; av .-= H' * (q.Psi \ q.delta1)
+    A = isempty(a0) ? av * av' ./ 2 : (av * av' .- a0 * a0') ./ 2
+    S = zeros(q.p, N); S[:, iz] .= Matrix(I, q.p, q.p)
+    B = -(H' * (q.Psi \ (q.Phid * S)) .+ (S' * q.Phid') * PiH) .+ PiH' * q.Gd * PiH
+    A, (B .+ B') ./ 2
+end
+"""the directions, the functions and the matrix H of GLS detrending (`prep_gls`, in its notation; hx the column of J(0) in
+eta with the first observation weighted, delta0 = delta(0), Cd1 the coefficients of delta'); k = 0: no direction is estimated"""
+function gls_parts(D::Determ, cbar::Real)
     cbar = Float64(cbar)
     (cbar < 0 && isfinite(cbar)) || throw(ArgumentError("GLS detrending needs cbar < 0 (a finite number)"))
     D.detrend == :first && throw(ArgumentError(FIRST_GLS_MSG))
-    K = nreg(D); np = npc(D); deg = size(D.C[1], 1) - 1; br = copy(D.br)
-    # the directions b with d(0)' b = 0 and Delta_i' b = 0
-    rows = [permutedims(dval(D, 0.0))]
+    weighted = D.detrend == :weighted
+    K = nreg(D); np = npc(D); br = copy(D.br)
+    # the directions b with d(0)' b = 0 (not with the first observation weighted) and Delta_i' b = 0
+    rows = weighted ? [zeros(1, K)] : [permutedims(dval(D, 0.0))]
     for dl in jumpsizes(D)[2]; push!(rows, permutedims(dl)); end
     Mr = reduce(vcat, rows)
-    Z = nullspace(Mr; atol = 1e-10 * max(1.0, maximum(abs, Mr)))
+    Z = nullspace(Mr; atol = 1e-10 * max(1.0, maximum(abs, Mr; init = 0.0)))
     k = size(Z, 2)
     if k == 0
-        A = fill(0.5, 1, 1); B = zeros(1, 1)
-        return Prep(D, 0, 0, 0, 1, deg, br, [zeros(deg + 1, 0) for _ in 1:np], Float64[], A, B, ones(1, 1), [0.5], 1, 1, 0,
-                    zeros(0, 0), zeros(1), [poff(D, j) for j in 1:np], cbar)
+        z = zeros(0); M = zeros(0, 0)
+        return (; weighted, k, p = 0, nj = 0, N = 1, g = Matrix{Float64}[], jl = z, H = M, hx = z, Psi = M, Cd1 = Matrix{Float64}[], Phid = M, Gd = M, delta1 = z, delta0 = z)
     end
     Cd = [D.C[j] * Z for j in 1:np]                         # delta on the pieces
     Cd1 = [dcoef(Cd[j]) for j in 1:np]; Cd2 = [dcoef(Cd1[j]) for j in 1:np]
@@ -590,7 +659,8 @@ function prep_gls(D::Determ, cbar::Real)
     # psi = delta' - cbar delta; Psi = int psi psi'
     Psi = gram([Cd1[j] .- cbar .* Cd[j] for j in 1:np], br, D.loc)
     Gd = gram(Cd, br, D.loc)
-    psi1 = ev(Cd1, np, 1.0) .- cbar .* ev(Cd, np, 1.0); delta1 = ev(Cd, np, 1.0)
+    psi1 = ev(Cd1, np, 1.0) .- cbar .* ev(Cd, np, 1.0); delta1 = ev(Cd, np, 1.0); delta0 = ev(Cd, 1, 0.0)
+    weighted && (Psi .-= 2cbar .* (delta0 * delta0'))
     # the jumps of delta' (slope breaks); delta itself is continuous
     jl = Float64[]; vs = Vector{Float64}[]
     for j in 1:np-1
@@ -615,17 +685,7 @@ function prep_gls(D::Determ, cbar::Real)
     for i in 1:nj; H[:, 1+i] .= -vs[i]; end
     iz = (2 + nj):N
     H[:, iz] .= -(Phi2 .- cbar^2 .* Phid)
-    PiH = Psi \ H
-    av = zeros(N); av[1] = 1; av .-= H' * (Psi \ delta1)
-    A = av * av' ./ 2
-    S = zeros(p, N); S[:, iz] .= Matrix(I, p, p)
-    B = -(H' * (Psi \ (Phid * S)) .+ (S' * Phid') * PiH) .+ PiH' * Gd * PiH
-    B = (B .+ B') ./ 2
-    Ae = eigen(Symmetric(A))
-    keepA = abs.(Ae.values) .> 1e-10 * maximum(abs, Ae.values)
-    Dv = Ae.values[keepA]; L = Ae.vectors[:, keepA]
-    Prep(D, k, p, nj, N, size(F[1], 1) - 1, br, g, jl, A, B, L, Dv, length(Dv), count(>(0), Dv), count(<(0), Dv), Gd, zeros(N),
-         [poff(D, j) for j in 1:np], cbar)
+    (; weighted, k, p, nj, N, g, jl, H, hx = -(ev(Cd1, 1, 0.0) .+ cbar .* delta0), Psi, Cd1, Phid, Gd, delta1, delta0)
 end
 
 """the covariance Cov(J(r), J(u)) = e^{c(r+u)} min(r,u) e_0(2c min(r,u)) of the Ornstein-Uhlenbeck process started at zero;
@@ -644,14 +704,18 @@ end
 
 """
     eigtop_q(P, c; m = 48) -> (lambda1, lambda2)
+    eigtop_q(Mo::Model, c; m = 48)
 
 The two largest eigenvalues of the operator of the quadratic form V = int J^2 + ell' B ell for any prepared design (with
 GLS detrending V_g is not the norm of an orthogonal projection of J, so `eigtop` does not apply): Nystrom nodes as in
 `eigtop`, the vector X = (J at the nodes, J(1), J(lambda_i)) with its covariance C (zero start), ell = Lambda X (z by the
 quadrature of int g J), V = X' (W + Lambda' B Lambda) X, and the eigenvalues of C^{1/2} (W + Lambda' B Lambda) C^{1/2}.
 kern: another covariance kernel (r, u) -> Cov(J(r), J(u)) in place of the Ornstein-Uhlenbeck one (the volatility model).
+For a model with the stationary start the quadratic form is the model's, V = int J^2 + ell_x' B_x ell_x with ell_x = (ell,
+J(0)): X gains J(0) as its last component and the covariance the term e^{c(r+u)} (-1/(2c)) (B and v0 the matrix and the
+variance of the start; v0 = 0: the zero start, without the component).
 """
-function eigtop_q(P::Prep, c::Real; m::Int = 48, kern = nothing)
+function eigtop_q(P::Prep, c::Real; m::Int = 48, kern = nothing, B::Matrix{Float64} = P.B, v0::Float64 = 0.0)
     z, w = glrule(m)
     rs = Float64[]; ws = Float64[]; pj = Int[]
     for j in 1:length(P.br)-1
@@ -661,15 +725,17 @@ function eigtop_q(P::Prep, c::Real; m::Int = 48, kern = nothing)
         end
     end
     n = length(rs); c = Float64(c)
-    pts = [rs; 1.0; P.jl]; M = length(pts)
-    Kc(r, u) = kern === nothing ? oukernel(c, r, u) : kern(r, u)
+    pts = [rs; 1.0; P.jl]; v0 > 0 && push!(pts, 0.0)
+    M = length(pts)
+    Kc(r, u) = kern === nothing ? (v0 > 0 ? oukernel(c, r, u, v0) : oukernel(c, r, u)) : kern(r, u)
     C = [Kc(pts[i], pts[j]) for i in 1:M, j in 1:M]
-    Lam = zeros(P.N, M); Lam[1, n+1] = 1
+    Lam = zeros(size(B, 1), M); Lam[1, n+1] = 1
+    v0 > 0 && (Lam[P.N+1, M] = 1)
     for i in 1:P.nj; Lam[1+i, n+1+i] = 1; end
     for i in 1:P.p, q in 1:n
         Lam[1+P.nj+i, q] = ws[q] * evalpoly(rs[q] - P.off[pj[q]], view(P.g[pj[q]], :, i))
     end
-    Q = Lam' * P.B * Lam
+    Q = Lam' * B * Lam
     for q in 1:n; Q[q, q] += ws[q]; end
     Ce = eigen(Symmetric(C)); sq = Ce.vectors * Diagonal(sqrt.(max.(Ce.values, 0.0))) * Ce.vectors'
     ev = eigvals(Symmetric(sq * Symmetric(Q) * sq))
@@ -968,7 +1034,9 @@ The shift of the fixed start.  For every design there is a vector y with 2 A y =
 that U + 1/2 + kappa x^2 = (ell + x y)' A (ell + x y) with x = J(0) and kappa = 1/2 + y' A y, and kappa is exactly 0 or
 1/2: 0 when the span of the regressors contains a continuous function phi with phi(0) != 0 whose derivative (piecewise)
 lies in the span again (then y = -ell(phi)/phi(0), the functionals applied to the path phi; with an intercept phi = 1),
-and 1/2 otherwise.  This is proved, and confirmed numerically in `scripts/check_kappa.jl`.  Here y = A^+ b / 2 from the
+and 1/2 otherwise.  For the statistic that detrends first the derivative need not lie in the span: kappa = 0 when the span
+contains a continuous function that does not vanish at the origin (the lemma on the start in U_d of the lead paper's
+supplement).  This is proved, and confirmed numerically in `scripts/check_kappa.jl` and test/paper_parity.jl.  Here y = A^+ b / 2 from the
 eigen-decomposition of A; `residual` is |b - 2 A y| / max(|b|, 1) (zero in exact arithmetic) and `kappa_raw` the computed
 1/2 + y' A y before it is set to the exact value.
 """
@@ -1058,7 +1126,9 @@ and V is unchanged (from w = d(1) J(1) - d(0) J(0) - int d' J - sum_i Delta_i J(
   A_ext = [A b/2; b'/2 -1/2], B_ext = [B 0; 0 0], Sigma_ext = [Sigma + v h h', v h; v h', v], v = -1/(2c), and Girsanov's
   exponent gamma (J(1)^2 - J(0)^2 - 1) puts -gamma on the last diagonal entry:
   M = e^{-s/2} e^{-gamma} det(I - 2 (s A_ext + t B_ext + gamma (E_11 - E_NN)) Sigma_ext)^{-1/2}, a determinant of degree
-  rank(A_ext) in s.  The fields N, A, B, L, Dv, r, rp, rm are the extended ones.
+  rank(A_ext) in s.  The fields N, A, B, L, Dv, r, rp, rm are the extended ones.  With GLS detrending and a
+  trend function that absorbs the start A_ext and B_ext are those of `model_gls_stat`, and P is the prepared design with
+  that function in its basis.
 - :fixed: b lies in the range of A for every design; with 2 A yb = b and zeta = ell + x yb, U + 1/2 + x^2 kappa =
   zeta' A zeta, kappa = 1/2 + yb' A yb, so that Mt = e^{a s} M(s,t), a = 1/2 + g0^2 kappa, is a bounded function times
   algebraic factors on the paths: log Mt = log Mt_0 + g0^2 (cf(t) + E1(s,t)) with E1 bounded at infinity (see
@@ -1076,20 +1146,24 @@ struct Model <: TransformModel
     a::Float64
     yb::Vector{Float64}
     kappa::Float64
+    bq::Vector{Float64}; cq::Float64     # the start in the denominator (GLS detrending, `model_gls_fixed`); zeros otherwise
 end
+Model(P, start, g0, N, A, B, L, Dv, r, rp, rm, a, yb, kappa) = Model(P, start, g0, N, A, B, L, Dv, r, rp, rm, a, yb, kappa, zeros(N), 0.0)
 
-const FIRST_START_MSG = "the statistic that detrends first (detrend_first) is implemented for the zero start only; start = :fixed (gamma0 != 0) and start = :stationary are not supported with it"
 const FIRST_GLS_MSG = "GLS detrending (gls = cbar) detrends first already: use the design itself, not detrend_first(D), with gls"
 const FIRST_MOM_MSG = "the moments of the statistic that detrends first (detrend_first) are not implemented (not validated)"
-const GLS_START_MSG = "GLS detrending (gls = cbar) is implemented for the zero start only: the derivation of the GLS limit assumes u_0 = 0, and start = :fixed (gamma0 != 0) and start = :stationary are not supported with it"
+const GLS_ORIGIN_MSG = "GLS detrending (gls = cbar) with a start that is not zero: the limit is derived if the span of the trend functions contains a continuous function that is one at the origin (an intercept is the main instance) and for trend functions that vanish at the origin, but not for a level that is present only before a break (the trend functions do not vanish at the origin, every continuous function of their span does); the design"
 """model(P, start = :zero, g0 = 0.0): the design P with its start (:zero, :fixed with J(0) = g0, :stationary)"""
 function model(P::Prep, start::Symbol = :zero, g0::Real = 0.0)
     g0 = Float64(g0)
-    isnan(P.cbar) || start == :zero || (start == :fixed && g0 == 0) || throw(ArgumentError(GLS_START_MSG))
-    P.detrend == :first && !(start == :zero || (start == :fixed && g0 == 0)) && throw(ArgumentError(FIRST_START_MSG))
     if start == :zero || (start == :fixed && g0 == 0)
         return Model(P, :zero, 0.0, P.N, P.A, P.B, P.L, P.Dv, P.r, P.rp, P.rm, 0.5, zeros(P.N), 0.5)
     elseif start == :fixed
+        if !isnan(P.cbar)
+            P.D.detrend == :weighted && throw(ArgumentError(WEIGHT_FIXED_MSG))
+            # (nothing: the trend functions vanish at the origin; then b = 0, and the shift below is y = 0 with kappa = 1/2)
+            Mg = model_gls_fixed(P, g0); Mg === nothing || return Mg
+        end
         # (b lies in the range of A and kappa is exactly 0 or 1/2 for every design: `fixed_shift`; the two checks below are
         # internal assertions, which only a numerical failure of the decomposition of A could trigger)
         yb, kraw, res = fixed_shift(P)
@@ -1098,6 +1172,10 @@ function model(P::Prep, start::Symbol = :zero, g0::Real = 0.0)
         abs(kraw - kappa) <= 1e-6 || error("model: internal error: kappa = $kraw is not 0 or 1/2 to 1e-6, which contradicts the shift identity of the fixed start; the eigen-decomposition of A has failed for this design")
         return Model(P, :fixed, g0, P.N, P.A, P.B, P.L, P.Dv, P.r, P.rp, P.rm, 0.5 + g0^2 * kappa, yb, kappa)
     elseif start == :stationary
+        if !isnan(P.cbar)
+            # (nothing: the trend functions vanish at the origin, and the matrices are those below, b being zero)
+            Mg = P.D.detrend == :weighted ? model_gls_weighted(P) : model_gls_stat(P); Mg === nothing || return Mg
+        end
         n = P.N; N = n + 1
         A = zeros(N, N); B = zeros(N, N)
         A[1:n, 1:n] .= P.A; A[1:n, N] .= P.b ./ 2; A[N, 1:n] .= P.b ./ 2; A[N, N] = -0.5
@@ -1110,6 +1188,155 @@ function model(P::Prep, start::Symbol = :zero, g0::Real = 0.0)
     throw(ArgumentError("start must be :zero, :fixed or :stationary"))
 end
 model(D::Determ, args...) = model(prep(D), args...)
+"""
+    with_function(P, F) -> (P1, s)
+
+The prepared design P with the piecewise polynomial F (its coefficients on the pieces, one column each, as those of g) in
+the span of its orthonormal basis g, and the coefficients s = int g F of F = s' g.  Where the span does not contain F (the
+residual F - g' int g F has a norm above 1e-9 times that of F), the normalized residual is appended to g, z = int g J gains
+the component of it, and A, B and L a zero row (and column).
+"""
+function with_function(P::Prep, F::Vector{Matrix{Float64}})
+    np = length(P.br) - 1; p = P.p
+    Gf = gram([hcat(F[j], P.g[j]) for j in 1:np], P.br, P.D.loc)
+    s = Gf[1, 2:end]
+    res = [F[j] .- P.g[j] * s for j in 1:np]
+    nr = sqrt(gram(res, P.br, P.D.loc)[1, 1])
+    nr > 1e-9 * sqrt(Gf[1, 1]) || return P, s
+    pad(M) = (Q = zeros(P.N + 1, P.N + 1); Q[1:P.N, 1:P.N] .= M; Q)
+    P1 = Prep(P.D, P.K, p + 1, P.nj, P.N + 1, P.deg, P.br, [hcat(P.g[j], res[j] ./ nr) for j in 1:np], P.jl, pad(P.A), pad(P.B),
+              [P.L; zeros(1, size(P.L, 2))], P.Dv, P.r, P.rp, P.rm, P.G, zeros(P.N + 1), P.off, P.cbar, P.detrend)
+    P1, [s; nr]
+end
+"""
+    gls_origin(D) -> (case, F)
+
+How the trend functions of D meet a start under GLS detrending, by their values at the origin, in three cases:
+
+- :absorbed: a continuous function delta_0 of the span is one at the origin (an intercept is the main instance); F its coefficients on the pieces (one
+  column).  The constant where the span contains it (`span_has_constant` to 1e-9); otherwise delta_0 = b' d, b = v/|v|^2 with
+  v the projection of d(0) on the directions without a jump (the limit does not depend on the choice);
+- :none: trend functions that vanish at the origin, d(0) = 0 (no trend functions among them);
+- :underived: d(0) is not zero, but every continuous function in the span vanishes at the origin (a level that is present
+  only before a break).
+
+d(0) and the jumps are judged zero by the tolerance of `prep_gls`.
+"""
+function gls_origin(D::Determ)
+    np = npc(D); none = Matrix{Float64}[]
+    d0 = dval(D, 0.0); jumps = jumpsizes(D)[2]
+    tol = 1e-10 * max(1.0, maximum(abs, d0; init = 0.0), maximum(x -> maximum(abs, x), jumps; init = 0.0))
+    norm(d0) <= tol && return :none, none
+    if span_has_constant(D; tol = 1e-9)
+        return :absorbed, [(F = zeros(size(D.C[j], 1), 1); F[1, 1] = 1; F) for j in 1:np]
+    end
+    Zc = isempty(jumps) ? Matrix(1.0I, nreg(D), nreg(D)) : nullspace(reduce(vcat, permutedims.(jumps)); atol = tol)
+    v = Zc' * d0
+    norm(v) <= tol && return :underived, none
+    b = Zc * v ./ dot(v, v)
+    :absorbed, [reshape(D.C[j] * b, :, 1) for j in 1:np]
+end
+"""
+    model_gls_stat(P) -> Model
+
+GLS detrending with the stationary start (the proposition on GLS detrending of the lead paper, and the end of its
+corollary for the matrices).  The first observation enters the GLS regression in levels with weight one, and what becomes
+of the start depends on the values of the trend functions at the origin (`gls_origin`).
+
+Where a continuous function delta_0 of the span is one at the origin (an intercept is the main instance), the GLS residuals
+are invariant to it and the first observation pins its coefficient: the limit is that of the zero start at the path J -
+J(0) delta_0.  With ell the functionals of the zero start (`prep_gls`, delta_0 added to g: `with_function`), ell_1 the same
+functionals of delta_0 (its values at one and at the dates, s = int g delta_0 for z), ell_x = (ell, J(0)) and e_0 the unit
+vector of J(0), ell(J - J(0) delta_0) = T ell_x, T = [I, -ell_1], and
+
+    U_g + 1/2 = ell_x' T' A_g T ell_x,   V_g = int J^2 + ell_x' B_x ell_x,   B_x = T' B_g T - (s e_0' + e_0 s') + |s|^2 e_0 e_0'
+
+(s padded with zeros, s' ell = int delta_0 J).  The numerator keeps rank one with a positive root.
+
+For trend functions that vanish at the origin the path is J itself, detrended by the same functionals (the jump of the
+path from zero to J(0) at the origin is part of the integral against dJ, which puts eta in its second form), and J_g(0) =
+J(0): U_g + 1/2 = ell' A_g ell - J(0)^2/2 and V_g = int J^2 + ell' B_g ell, of rank two with one root of each sign: the
+matrices of the stationary start with b = 0 (`model`; nothing is returned here).
+
+The transform is that of the stationary start (`mgfparts`), which takes the matrices from the model and the functionals
+from its Prep.
+"""
+function model_gls_stat(P0::Prep)
+    how, F = gls_origin(P0.D)
+    how === :underived && throw(ArgumentError("$GLS_ORIGIN_MSG $(P0.D.name) is such a design"))
+    how === :none && return nothing
+    P, sg, l1, s = gls_shift(P0, F)
+    n = P.N; N = n + 1
+    T = [Matrix(1.0I, n, n) -l1]
+    A = T' * P.A * T; A = (A .+ A') ./ 2
+    B = T' * P.B * T
+    B[1:n, N] .-= s; B[N, 1:n] .-= s; B[N, N] += dot(sg, sg)
+    B = (B .+ B') ./ 2
+    Ae = eigen(Symmetric(A))
+    keep = abs.(Ae.values) .> 1e-10 * maximum(abs, Ae.values)
+    Dv = Ae.values[keep]; L = Ae.vectors[:, keep]
+    Model(P, :stationary, 0.0, N, A, B, L, Dv, length(Dv), count(>(0), Dv), count(<(0), Dv), 0.5, zeros(N), 0.5)
+end
+"""
+    model_gls_weighted(P) -> Model or nothing
+
+GLS detrending with the first observation weighted (`weight_first`; Elliott 1999) and the stationary start: with ell_x =
+(ell, J(0)) and H_x = [H, -(delta'(0) + cbar delta(0))] (`prep_gls`), U_g + 1/2 = ell_x' A_x ell_x, A_x = (a_1 a_1' - a_0
+a_0')/2 with a_1 = e_1 - H_x' Psi^{-1} delta(1) and a_0 = e_0 - H_x' Psi^{-1} delta(0), and V_g - int J^2 = ell_x' B_x ell_x with
+the B of `prep_gls` for H_x.  Where no direction is estimated (nothing is returned) the path is J itself and `model` has the
+matrices.
+"""
+function model_gls_weighted(P::Prep)
+    q = gls_parts(P.D, P.cbar)
+    q.k == 0 && return nothing
+    Hx = [q.H q.hx]; N = q.N + 1
+    a0 = zeros(N); a0[N] = 1; a0 .-= Hx' * (q.Psi \ q.delta0)
+    A, B = gls_AB(q, Hx, a0)
+    Dv, L = eigkeep(A)
+    Model(P, :stationary, 0.0, N, A, B, L, Dv, length(Dv), count(>(0), Dv), count(<(0), Dv), 0.5, zeros(N), 0.5)
+end
+"""
+    gls_shift(P0, F) -> (P, sg, l1, s)
+
+The zero start's design of GLS detrending with delta_0 (its coefficients F on the pieces, `gls_origin`) among the
+functions g (`with_function`), sg = int g delta_0, the functionals l1 of delta_0 and s = (0, sg), s' ell = int delta_0 J.
+"""
+function gls_shift(P0::Prep, F::Vector{Matrix{Float64}})
+    P, sg = with_function(P0, F)
+    np = length(P.br) - 1
+    at(j, r) = evalpoly(r - P.off[j], view(F[j], :, 1))
+    l1 = [at(np, 1.0); [at(findfirst(==(x), P.br) - 1, x) for x in P.jl]; sg]
+    P, sg, l1, [zeros(1 + P.nj); sg]
+end
+"""
+    model_gls_fixed(P, g0) -> Model or nothing
+
+GLS detrending with a fixed start J(0) = g0 (the proposition on a fixed start under GLS detrending of the lead paper's
+supplement), in the two cases of `gls_origin` in which the limit is derived.
+
+Where a continuous function delta_0 of the span is one at the origin the limit is that of the zero start at the path J -
+J(0) delta_0.  With zeta = ell - J(0) l1 (l1 the functionals of delta_0) and int delta_0 J = s' ell,
+
+    U_g + 1/2 = zeta' A_g zeta,    V_g = int J^2 + zeta' B_g zeta - 2 J(0) s' zeta - J(0)^2 int delta_0^2,
+
+the engine's fixed start with y = -l1 and kappa = 0 but for the denominator, which there is int J^2 + ell' B_g ell with
+ell = zeta - J(0) y.  The difference is J(0) bq' zeta + J(0)^2 cq,
+
+    bq = 2 B_g y - 2 s,    cq = -(y' B_g y + int delta_0^2),
+
+and `fixdata_s` adds t times it to the exponent.
+
+For trend functions that vanish at the origin the start is in the numerator alone, U_g + 1/2 + J(0)^2/2 = ell' A_g ell and
+V_g = int J^2 + ell' B_g ell: the engine's fixed start with b = 0, y = 0 and kappa = 1/2 (`model`; nothing is returned).
+"""
+function model_gls_fixed(P0::Prep, g0::Float64)
+    how, F = gls_origin(P0.D)
+    how === :underived && throw(ArgumentError("$GLS_ORIGIN_MSG $(P0.D.name) is such a design"))
+    how === :none && return nothing
+    P, sg, l1, s = gls_shift(P0, F)
+    Bl = P.B * l1
+    Model(P, :fixed, g0, P.N, P.A, P.B, P.L, P.Dv, P.r, P.rp, P.rm, 0.5, -l1, 0.0, -2 .* (Bl .+ s), -(dot(l1, Bl) + dot(sg, sg)))
+end
 """the model whose shift and root counts the inner integrals of a path of M use (the `Mo` of its `CPath`): M itself"""
 inner_model(Mo::Model) = Mo
 
@@ -1148,7 +1375,7 @@ end
 
 MWork(Mo::Model; nq::Int = 24) = (S = zeros(ComplexF64, Mo.P.N, Mo.P.N);
     MWork(S, zeros(ComplexF64, Mo.N, Mo.N), SigWork(Mo.P; nq), Mo.start == :stationary ? zeros(ComplexF64, Mo.N, Mo.N) : S,
-          sdata(Mo.A, Mo.B, Mo.L, Mo.Dv, Mo.yb)))
+          sdata(Mo.A, Mo.B, Mo.L, Mo.Dv, Mo.yb, Mo.bq, Mo.cq)))
 
 # =====================================================================================================================
 # Static arrays for the small matrices of the transform
@@ -1347,12 +1574,14 @@ const USE_STATIC = Ref(true)
 struct SData{N,R,NN,NR}
     A::SMatrix{N,N,Float64,NN}; B::SMatrix{N,N,Float64,NN}
     L::SMatrix{N,R,Float64,NR}; Dv::SVector{R,Float64}; yb::SVector{N,Float64}
+    bq::SVector{N,Float64}; cq::Float64
 end
-function sdata(A::Matrix{Float64}, B::Matrix{Float64}, L::Matrix{Float64}, Dv::Vector{Float64}, yb::Vector{Float64})
+function sdata(A::Matrix{Float64}, B::Matrix{Float64}, L::Matrix{Float64}, Dv::Vector{Float64}, yb::Vector{Float64},
+               bq::Vector{Float64} = zeros(length(yb)), cq::Float64 = 0.0)
     N = size(A, 1); R = size(L, 2)
     (USE_STATIC[] && 1 <= N <= STATIC_MAX && R >= 1) || return nothing
     SData{N,R,N * N,N * R}(SMatrix{N,N,Float64,N * N}(A), SMatrix{N,N,Float64,N * N}(B), SMatrix{N,R,Float64,N * R}(L),
-                           SVector{R,Float64}(Dv), SVector{N,Float64}(yb))
+                           SVector{R,Float64}(Dv), SVector{N,Float64}(yb), SVector{N,Float64}(bq), cq)
 end
 """the eigenvalues of H by `seigvals`, LAPACK's where it does not converge"""
 @inline function eigs_s(H::SMatrix{R,R,ComplexF64}) where {R}
@@ -1408,31 +1637,34 @@ function fixparts_s(Mo::Model, c::Float64, t::ComplexF64, W::MWork, sd::SData{N,
     S = SMatrix{N,N,ComplexF64}(W.S); h = SVector{N,ComplexF64}(W.sw.h)
     F = slu(buildM_s(sd, S, c, zero(ComplexF64), t, θ))
     Qm = MMatrix{N,N,ComplexF64}(t * sd.B); @inbounds Qm[1, 1] += γ
-    H, fx = fixdata_s(sd, S, h, SMatrix(Qm), F, γ)
+    H, fx = fixdata_s(sd, S, h, SMatrix(Qm), F, γ, t)
     θ, c + θ + slogdet(F), eigs_s(H), fx
 end
 """
-    fixdata_s(sd, S, h, Q0, F, g) -> (H, FixT)
+    fixdata_s(sd, S, h, Q0, F, g, t) -> (H, FixT)
 
 The data of the fixed start at one t (`fixparts`) from the covariance S of ell under the tilted process, the mean h of ell
 under that process started at one, the tilt Q0 of the zero start (t B + gamma E11; with volatility regimes t B + Gamma),
 the factorization F of M0 = I - 2 Q0 S and the coefficient -g of J(0)^2 in Girsanov's exponent (gamma; with regimes that
-of the first piece).  Static arrays; shared by the engine's transform and that of the regimes.
+of the first piece).  Static arrays; shared by the engine's transform and that of the regimes.  The start in the
+denominator (bq, cq of `model_gls_fixed`) adds t bq to the linear term and t cq to the constant.
 """
-@inline function fixdata_s(sd::SData{N,R}, S::SMatrix{N,N,ComplexF64}, h::SVector{N,ComplexF64}, Q0::SMatrix{N,N,ComplexF64}, F, γ::ComplexF64) where {N,R}
+@inline function fixdata_s(sd::SData{N,R}, S::SMatrix{N,N,ComplexF64}, h::SVector{N,ComplexF64}, Q0::SMatrix{N,N,ComplexF64}, F, γ::ComplexF64,
+                           t::ComplexF64) where {N,R}
     L = sd.L; Lt = transpose(L); Dv = sd.Dv; yb = sd.yb
     X = ssolve(F, SMatrix{N,R,ComplexF64}(L))
     H = 2 .* (Dv .* (Lt * (S * X)))
     mt = h + yb
-    v0 = Q0 * (h - yb); qt = -2 * (Q0 * yb)
+    tb = t * sd.bq
+    v0 = Q0 * (h - yb) + tb; qt = -2 * (Q0 * yb) + tb
     a0 = ssolve(F, v0); aq = ssolve(F, qt)
     Sq = S * qt
-    cf = -γ + tdot(yb, Q0 * yb) + tdot(mt, a0) + tdot(qt, S * aq) / 2
+    cf = -γ + t * sd.cq + tdot(yb, Q0 * yb) + tdot(mt, a0) + tdot(qt, S * aq) / 2
     p1 = Lt * ssolvet(F, mt)
     w1 = 2 .* Dv .* (Lt * (S * a0)) .+ Dv .* (Lt * mt)
     p2 = Lt * ssolvet(F, Sq)
     w2 = Dv .* (Lt * (S * aq))
-    mm = Lt * (ssolvet(F, h) + yb)
+    mm = Lt * (ssolvet(F, h + S * tb) + yb)
     H, FixT(cf, Matrix(H), Vector(w1), Vector(p1), Vector(w2), Vector(p2), Vector(mm))
 end
 """`logmgf_spart` with static arrays"""
@@ -1471,25 +1703,25 @@ function fixparts(Mo::Model, c::Float64, t::ComplexF64, W::MWork)
     F = lu(M0)
     ld = logdet(F)
     Q0 = t .* P.B; Q0[1, 1] += γ
-    fx = fixdata(W.S, W.sw.h, Q0, F, γ, P.L, P.Dv, Mo.yb)
+    fx = fixdata(W.S, W.sw.h, Q0, F, γ, P.L, P.Dv, Mo.yb, t, Mo.bq, Mo.cq)
     θ, c + θ + ld, eigvals(fx.H), fx
 end
 """`fixdata_s` with dense matrices: the eigenvectors L and eigenvalues Dv of A and the shift yb given"""
 function fixdata(S::Matrix{ComplexF64}, h::Vector{ComplexF64}, Q0::Matrix{ComplexF64}, F, γ::ComplexF64, L::Matrix{Float64}, Dv::Vector{Float64},
-                 yb::Vector{Float64})
-    Lt = transpose(L)
+                 yb::Vector{Float64}, t::ComplexF64, bq::Vector{Float64}, cq::Float64)
+    Lt = transpose(L); tb = t .* bq
     X = F \ complex.(L)
     H = 2 .* (Diagonal(Dv) * (Lt * (S * X)))
     mt = h .+ yb
-    v0 = Q0 * (h .- yb); qt = -2 .* (Q0 * yb)
+    v0 = Q0 * (h .- yb) .+ tb; qt = -2 .* (Q0 * yb) .+ tb
     a0 = F \ v0; aq = F \ qt
     Sq = S * qt
-    cf = -γ + transpose(yb) * (Q0 * yb) + transpose(mt) * a0 + transpose(qt) * (S * aq) / 2
+    cf = -γ + t * cq + transpose(yb) * (Q0 * yb) + transpose(mt) * a0 + transpose(qt) * (S * aq) / 2
     p1 = Lt * (transpose(F) \ mt)
     w1 = 2 .* Dv .* (Lt * (S * a0)) .+ Dv .* (Lt * mt)
     p2 = Lt * (transpose(F) \ Sq)
     w2 = Dv .* (Lt * (S * aq))
-    mm = Lt * ((transpose(F) \ h) .+ yb)
+    mm = Lt * ((transpose(F) \ (h .+ S * tb)) .+ yb)
     FixT(cf, H, w1, p1, w2, p2, mm)
 end
 
@@ -1665,6 +1897,8 @@ one: the path and the loops of `dist_moments` and `coef_cdf_gp` then run with on
 call no BLAS, and the times are the same with or without; t_* and the prepared design always run with one)"""
 dense_la(Mo::Model) = !(USE_STATIC[] && Mo.N <= STATIC_MAX)
 
+"""`eigtop_q` of a model: with the stationary start the quadratic form of the model's matrix B in (ell, J(0))"""
+eigtop_q(Mo::Model, c::Real; m::Int = 48) = Mo.start == :stationary ? eigtop_q(Mo.P, c; m, B = Mo.B, v0 = -1 / (2 * Float64(c))) : eigtop_q(Mo.P, c; m)
 """the Gauss-Legendre nodes per eighth of a piece of the Nystrom estimate of t_* in `tstar` (48 before the speed stage, 8
 pieces of 48 = 384 points per piece and an eigenvalue problem of that size, 7 ms for the linear trend and 22 ms for model C;
 the estimate only has to lie within 2% of t_*, which bisection on D_V then finds to 1e-13; far from the unit root, where
@@ -1692,7 +1926,7 @@ function tstar_(Mo::Model, c::Real)
     # (eigtop projects J orthogonally off the span of the design; the V of GLS detrending and of the LM statistic is no such
     # norm, and eigtop_q takes its quadratic form: with eigtop the LM statistic's t_* came out up to 2.3 times too large,
     # above the unit root beyond twice the edge, where the path then failed)
-    l1, l2 = isnan(Mo.P.cbar) && Mo.P.detrend != :lm ? eigtop(Mo.P, c; m = NYSTROM_M[], stat = Mo.start == :stationary) : eigtop_q(Mo.P, c)
+    l1, l2 = isnan(Mo.P.cbar) && Mo.P.detrend != :lm ? eigtop(Mo.P, c; m = NYSTROM_M[], stat = Mo.start == :stationary) : eigtop_q(Mo, c)
     te = 1 / (2l1)
     grid = range(0.98te, 1.02te; length = 81)
     vals = f.(grid)
@@ -3915,7 +4149,8 @@ const FINESTEP_PHI = 70 * pi / 180
 
 The distribution function of the limit (U - c0 V)/sqrt(V) of the t-ratio for phi = 1 + c0/n under phi = 1 + c/n, with
 the start J(0) = 0 (start = :zero), J(0) = gamma0 (:fixed; y_0 = gamma0 sigma sqrt(n)) or J(0) ~ N(0, -1/(2c))
-(:stationary, c < 0).  gls = cbar: the data GLS-detrended at abar = 1 + cbar/n (`prep_gls`; zero start only).  method =
+(:stationary, c < 0).  gls = cbar: the data GLS-detrended at abar = 1 + cbar/n (`prep_gls`), with any of the
+three starts (`model_gls_stat`, `model_gls_fixed`; a design with a level only before a break takes the zero start only).  method =
 :auto (the default), :line or :paths: the line integral with the explicit kernel where it covers the design and the rule
 takes it (`line_auto`, `line_vline`: at c0 = 0 except above the unit root for 0 < c <= 1.5 with one regressor and 0 < c
 <= 2 with more, and with c0 > 0 on the vertical line; `line_dist`), or the inversion on paths around the roots.  rule: the rule of one evaluation of the paths (`PATH_RULES`; :auto, the
@@ -3926,7 +4161,7 @@ Two extensions of the limit (`ext_eval`).  vol = volpath(breaks, omega): the inn
 vector of one value per regime, the local-to-unity parameter piecewise constant between known dates (every c <= 0; the
 inversion on paths of the volatility transform; gls, `detrend_first` and start = :stationary as without vol, the
 stationary start being that of the first regime, J(0) ~ N(0, omega_1^2/(-2 c_1)); a fixed start is refused with more than
-one regime).  rho (default 1): the limit
+one regime here, and computed by `dist_cdf`).  rho (default 1): the limit
 rho tau_{c0} + sqrt(1 - rho^2) Z, Z standard normal and independent of tau_{c0} = (U - c0 V)/sqrt(V), the limit of the
 covariate-augmented t-ratio of Hansen (1995) at c0 = `cadf_c0(c, rho, R)` and of the t-ratio of the slope in a predictive
 regression with a regressor local to unity at c0 = `predictive_c0(c, rho, b)`; method then :auto, :shift (the formula
@@ -4193,7 +4428,12 @@ at most 4 (beyond, the table is not resolved for gamma0 of order one; an Argumen
 (its table left unresolved: a few fixed starts with a large |c gamma0|, and no deterministic terms above the unit root with
 c0 near c; or, with a fixed start, the exponent of the transform not reproduced at a node of its grid), the
 value is taken from the old engines by a fixed rule (the classical engine for a classical case, the general engine's
-inversion on paths otherwise), with a warning that names the case and the reason.  verified = true computes every value a
+inversion on paths otherwise), or is NaN where they are not dependable: a fixed start under regimes, or with gls and
+trend functions that do not vanish at the origin; a warning names the case and the reason. A fixed start under regimes
+takes the largest |c| times |gamma0|/omega_1 up to 500 (`VOL_FIXED_CG`), and with gls and trend functions that do not
+vanish at the origin |c gamma0| (|c gamma0| (int delta_0^2)^{1/2}, over omega_1 with regimes) up to 200, or 50 with c0
+!= 0 (`DFPar.GLS_FIXED_CG`, `GLS_FIXED_CG0`); an ArgumentError beyond.
+verified = true computes every value a
 second time by the old checked evaluation (the classical engine with verified = true for the classical cases DK, DU, DT,
 SK, SU, ST, DG, the general engine's checked inversion otherwise); where the two differ by more than vtol (the density:
 relative to max(1, f)) it warns, naming both values, and returns NaN there, since neither value is then the checked one
@@ -4905,7 +5145,8 @@ depend on beta), u_t = phi u_{t-1} + e_t, phi = 1 + c/n, u_0 = 0, e_t independen
 abar = 1 + cbar/n (the first observation as it is, y_t - abar y_{t-1} for t >= 2, the same for the regressors d(t/n)),
 beta^ by least squares on them, ytilde_t = y_t - beta^' d(t/n), and the t-ratio of the regression of Delta ytilde_t on
 ytilde_{t-1}, t = 2..n, without deterministic terms (residual variance on n - 2 degrees of freedom): with c0 the t-ratio
-of phi = 1 + c0/n, (b - c0/n)/se(b); statistic = :coef the coefficient statistic n b - c0 = n(phi^ - 1 - c0/n).
+of phi = 1 + c0/n, (b - c0/n)/se(b); statistic = :coef the coefficient statistic n b - c0 = n(phi^ - 1 - c0/n).  With
+`weight_first(D)` the first observation and its regressors have the weight (1 - abar^2)^{1/2} in the regression.
 """
 function simulate_gls(D::Determ, n::Int, nrep::Int; cbar::Real = -13.5, c::Real = 0.0, seed::Int = 1, c0::Real = 0.0,
                       statistic::Symbol = :tratio)
@@ -4913,7 +5154,12 @@ function simulate_gls(D::Determ, n::Int, nrep::Int; cbar::Real = -13.5, c::Real 
     coef = statistic == :coef; c0f = Float64(c0)
     X = regmat(D, n); K = size(X, 2)
     abar = 1 + cbar / n; phi = 1 + c / n
-    Xa = copy(X); Xa[2:end, :] .-= abar .* X[1:end-1, :]
+    w1 = 1.0
+    if D.detrend == :weighted
+        -1 < abar < 1 || throw(ArgumentError("simulate_gls: the weight of the first observation needs |1 + cbar/n| < 1"))
+        w1 = sqrt(1 - abar^2)
+    end
+    Xa = copy(X); Xa[2:end, :] .-= abar .* X[1:end-1, :]; Xa[1, :] .*= w1
     F = qr(Xa); Q = Matrix(F.Q); Rm = F.R
     out = Vector{Float64}(undef, nrep)
     nch = 4 * Threads.nthreads()
@@ -4925,7 +5171,7 @@ function simulate_gls(D::Determ, n::Int, nrep::Int; cbar::Real = -13.5, c::Real 
             randn!(rng, e)
             u = 0.0
             for i in 1:n; u = phi * u + e[i]; y[i] = u; end
-            ya[1] = y[1]
+            ya[1] = w1 * y[1]
             for i in 2:n; ya[i] = y[i] - abar * y[i-1]; end
             mul!(qa, transpose(Q), ya); bet .= Rm \ qa
             mul!(yt, X, bet); @. yt = y - yt

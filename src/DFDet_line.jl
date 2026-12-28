@@ -218,6 +218,7 @@ function line_refusal(D::Determ, c::Float64, start::Symbol, gamma0::Float64, gls
     jumps = line_jumps(D)
     d0 = dval(D, 0.0); vanish = maximum(abs, d0) <= 1e-12 * max(1.0, maximum(abs, dval(D, 0.5)))
     if D.detrend == :first
+        start == :stationary && return "the statistic that detrends first is covered with a zero start only"
         (jumps || vanish) && return "the statistic that detrends first is covered for continuous trends that do not vanish at the origin only (the design has " *
             (jumps ? "a jump" : "d(0) = 0, a numerator of rank one for which the papers do not state the line integral") * ")"
         return nothing

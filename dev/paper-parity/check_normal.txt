@@ -1,0 +1,14 @@
+first  NamedTuple()  one regime cut 1.1e-15, two models 8.4e-15, formula and paths 3.8e-10, t_* 5.2e-14, without regimes: formula and paths 2.2e-11
+gls    (gls = -13.5,)  one regime cut 2.4e-15, two models 4.8e-15, formula and paths 8.8e-11, t_* 5.5e-14, without regimes: formula and paths 0.0e+00
+gls    (gls = -7.0,)  one regime cut 2.3e-15, two models 6.5e-15, formula and paths 3.0e-10, t_* 5.5e-14, without regimes: formula and paths 0.0e+00
+simulated less exact (400,000 replications, s.e. at most 0.0008), n = 1000, 4000
+first  Perron model B, lambda = 0.4     c = -10.0                F = 0.1: +0.0038 +0.0008   0.5: +0.0036 +0.0020   (zero start at these x: 0.0985 0.4959)
+first  r                                c = -10.0                F = 0.1: +0.0027 +0.0005   0.5: +0.0022 +0.0009   (zero start at these x: 0.0888 0.4684)
+first  1 + r                            c = -10.0                F = 0.1: +0.0029 +0.0009   0.5: +0.0022 +0.0010   (zero start at these x: 0.0897 0.4716)
+first  Perron model B, lambda = 0.4     c = [-2.0, -20.0]        F = 0.1: +0.0028 +0.0007   0.5: +0.0022 +0.0008   (zero start at these x: 0.1079 0.5284)
+first  Perron model C, lambda = 0.6     c = [-5.0, -5.0]         F = 0.1: +0.0019 +0.0009   0.5: +0.0012 +0.0019   (zero start at these x: 0.0998 0.5041)
+gls    intercept (DU)                   c = [-5.0, -5.0]         F = 0.1: +0.0053 +0.0008   0.5: +0.0211 +0.0053   (zero start at these x: 0.2918 0.9127)
+gls    linear trend (DT)                c = [-2.0, -20.0]        F = 0.1: +0.0047 +0.0012   0.5: +0.0155 +0.0038   (zero start at these x: 0.2030 0.6390)
+gls    Perron model C, lambda = 0.6     c = [-10.0, 0.0, -30.0]  F = 0.1: +0.0035 +0.0010   0.5: +0.0101 +0.0036   (zero start at these x: 0.1072 0.5119)
+gls    r                                c = [-5.0, -5.0]         F = 0.1: +0.0005 +0.0008   0.5: -0.0003 -0.0004   (zero start at these x: 0.0668 0.4247)
+gls    1 + r                            c = [-2.0, -20.0]        F = 0.1: +0.0469 +0.0114   0.5: +0.1654 +0.0447   (zero start at these x: 0.6694 1.0000)
