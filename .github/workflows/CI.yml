@@ -27,8 +27,9 @@ jobs:
     name: Julia ${{ matrix.version }} - ${{ matrix.os }}${{ matrix.ivm && ' - IntelVectorMath' || '' }}
     runs-on: ${{ matrix.os }}
     # (with coverage and bounds checking the suite took 53 minutes with the oldest Julia on Ubuntu and more than 60 with
-    # the current one, about 2.1 times slower, on every runner after the extensions were merged, November 27, 2026)
-    timeout-minutes: 120
+    # the current one, about 2.1 times slower, on every runner after the extensions were merged, November 27, 2026;
+    # with coverage it took 114 minutes at version 0.6.0, and version 0.7.0 has more tests, December 28, 2026)
+    timeout-minutes: 240
     permissions: # needed to allow julia-actions/cache to proactively delete old caches that it has created
       actions: write
       contents: read
