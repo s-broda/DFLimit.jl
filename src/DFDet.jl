@@ -1239,7 +1239,7 @@ end
 """
     model_gls_stat(P) -> Model
 
-GLS detrending with the stationary start (the proposition on GLS detrending of the lead paper, and the end of its
+GLS detrending with the stationary start (the lemma on GLS detrending of the lead paper, and the end of its
 corollary for the matrices).  The first observation enters the GLS regression in levels with weight one, and what becomes
 of the start depends on the values of the trend functions at the origin (`gls_origin`).
 

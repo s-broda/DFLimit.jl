@@ -40,7 +40,7 @@ The design `D` is `trend(p)` (p = -1: no deterministic terms, 0: an intercept, 1
 first); the start is `g0` (a fixed start J(0) = g0) or `start = :stationary`, and `gls = cbar` GLS-detrends at abar =
 1 + cbar/n. With `gls`, `ltratio_cdf(x, trend(1), c; gls = -13.5, start = :stationary)` is the local power of the
 DF-GLS test when the initial observation is drawn from the stationary law, and with `g0` that for a given one. The
-start enters in the two cases of the proposition on GLS detrending in the lead paper. If the span of the trend
+start enters in the two cases of the lemma on GLS detrending in the lead paper. If the span of the trend
 functions contains a continuous function delta_0 that is one at the origin (an intercept is the main instance, delta_0
 = 1), the limit is that of the zero start at the path J - J(0) delta_0; with an intercept the critical values, those
 at c = 0, do not change. For trend functions that vanish at the origin, such as a trend through the origin, the start
