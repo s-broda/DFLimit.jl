@@ -93,11 +93,14 @@ design with its c, c0, start and so on) the characteristic function integrated a
 a function of omega alone, is tabulated in log|omega| where an argument needs it, and a value of the distribution
 function or of the density is then one integral of a kernel that is the same for every law.
 
-The first value of a law pays for the table: 2 to 13 ms for the designs of the lead paper's tables on one thread, and
-5 to 10 ms on the side on which the parabola turns back (c0 > 0 with x < 0, c0 < 0 with x > 0). Every further value
-takes about ten microseconds on either side. The whole distribution function at 1,000 arguments takes 11 to 21 ms from
-scratch on one thread and 6 to 15 ms on four, for those designs (December 1, 2026, on mains power), and 17 to 32 ms
-(10 to 20 on four) on the side on which the parabola turns (December 3, 2026, on mains power; thirteen laws with c0 != 0).
+The first value of a law pays for the table: 0.5 to 2 ms for the designs of the lead paper's tables at and below the
+unit root on one thread (4 to 7 ms at c = 2, where the transform is not computed from blocks), and 3 to 9 ms on the side
+on which the parabola turns back (c0 > 0 with x < 0, c0 < 0 with x > 0). Every further value takes about three
+microseconds, about eight on the turning side. The whole distribution function at 1,000 arguments takes 3.5 to 5 ms from
+scratch on one thread and 2 to 8 ms on four, for those designs at and below the unit root (11 to 14 ms at c = 2 on one
+thread; December 31, 2026, on mains power, with the shortcuts off, so that every value comes from the formula), and 17
+to 32 ms (10 to 20 on four) on the side on which the parabola turns (December 3, 2026, on mains power; thirteen laws
+with c0 != 0).
 There the function of omega has an oscillating part, which is separated at the turn of the parabola by a ray on which
 it decays, and the two smooth parts are tabulated.
 The last eight laws are kept in a cache, so that a loop of scalar calls does not rebuild the table
@@ -494,8 +497,9 @@ warning. The volatility transform is the engine's with a diagonal tilt at the re
 the inner integrals and the rules are the engine's.
 From six regimes on (`DFDet.STEP_MIN`), but for a fixed start, the same transform is computed by two sweeps over the regimes, with the design's
 own functionals only (`DFDet.StepModel`): its cost is linear in the number of regimes, so that a path with one regime per
-observation, as `variance_profile` builds it from a series, is practical (a first value at 681 regimes in 0.4 to 0.8 s,
-further values in milliseconds); the two computations agree to 1e-11 or better. With rho the default computation
+observation, as `variance_profile` builds it from a series, is practical; at and below the unit root neighboring regimes
+are merged into blocks (`DFDet.TreeModel`), and a first value at 681 regimes takes about a millisecond, a further one
+microseconds; the two computations agree to 1e-11 or better. With rho the default computation
 (`method = :auto`, or `:shift`) is the formula along parabolas with the shift of the argument: the parabolic transform of
 rho tau_{c0} + sqrt(1 - rho^2) Z is that of tau_{c0} at (omega + i (1 - rho^2)/2)/rho^2, up to a real constant, so the value
 at x is the t-ratio's formula at x/rho with the transform on the line Im omega = (1 - rho^2)/(2 rho^2), and on that line the
