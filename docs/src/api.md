@@ -59,6 +59,9 @@ jumps
 dist_cdf
 dist_pdf
 dist_quantile
+dist_cdf_each
+dist_quantile_each
+DFLimit.shortcuts!
 dist_moments
 coef_quantile
 coef_cdf_gp

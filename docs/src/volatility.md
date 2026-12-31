@@ -127,10 +127,11 @@ paper can be reproduced. A residual that is zero to rounding raises an `Argument
 With several hundred regimes the transform of the section above would cost the cube of their number. From six regimes on
 (`DFLimit.DFDet.STEP_MIN[]`) the regime calls therefore compute it by two sweeps over the regimes, the backward and the
 forward solution of the paper's differential equation carried from one regime to the next by a 2 x 2 matrix, with the
-functionals of the design alone (`DFLimit.DFDet.StepModel`). The cost is linear in the number of regimes, nothing in
-the calls changes, and the two computations agree to 1e-11 or better where both are practical. With the 681 monthly
-observations of the paper's illustration a first p-value takes 0.4 to 0.8 seconds and each further one 3 to 12
-milliseconds (four threads, November 2026). `gls`, `detrend_first` and `start = :stationary` are taken as with known
+functionals of the design alone (`DFLimit.DFDet.StepModel`), and neighboring regimes are merged into blocks over which
+the solution is expanded once for all arguments of the transform (`DFLimit.DFDet.TreeModel`), so that the cost of one
+argument grows with the number of blocks and hardly with that of the regimes. Nothing in the calls changes. With the 681
+monthly observations of the paper's illustration a first p-value takes about a millisecond. For many series,
+`dist_cdf_each(D, tau, 0.0; vol = paths)` spreads the laws over the threads. `gls`, `detrend_first` and `start = :stationary` are taken as with known
 regimes; the seasonal t-ratio keeps the first computation.
 
 ## Examples

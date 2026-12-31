@@ -37,6 +37,7 @@ function fake_expsincos!(e, sn, cs, a, b, n)
 end
 
 const T0 = time()
+DFLimit.shortcuts!(get(ENV, "DFLIMIT_TEST_SHORTCUTS", "true") == "true")
 @printf("DFLimit tests: Julia %s, %d threads, %d workers, vector math: %s\n", VERSION, Threads.nthreads(), D.NWORKERS[], D.vecmath())
 
 @testset "DFLimit" begin
@@ -606,6 +607,12 @@ end
     @test (Base.include(Module(), joinpath(@__DIR__, f)); true)
 end
 Base.include(Module(), joinpath(@__DIR__, "general", "line.jl"))   # the line integral of the general designs of rank one or two
+# (the method with the shortcuts off, so that it is also tested for the laws with fixed coefficients, and then with them on;
+# DFLIMIT_TEST_SHORTCUTS=false runs the whole suite with them off)
+DFLimit.shortcuts!(false)
+Base.include(Module(), joinpath(@__DIR__, "parabola.jl"))
+Base.include(Module(), joinpath(@__DIR__, "extensions", "tree.jl"))
+DFLimit.shortcuts!(get(ENV, "DFLIMIT_TEST_SHORTCUTS", "true") == "true")
 Base.include(Module(), joinpath(@__DIR__, "parabola.jl"))          # the t-ratio's distribution functions on the formula along parabolas
 Base.include(Module(), joinpath(@__DIR__, "glsstart.jl"))          # GLS detrending with the stationary start
 Base.include(Module(), joinpath(@__DIR__, "paper_parity.jl"))      # the starts of the paper for the other statistics and under regimes
@@ -614,9 +621,9 @@ Base.include(Module(), joinpath(@__DIR__, "weightfirst.jl"))       # GLS detrend
 # regression), seasonal unit roots; the reference values of the ports (test/ref/ext_ref.txt, dev/ext_ref.jl); and the
 # regimes with GLS detrending, detrending first and a normal or fixed start against the prototype of the lead paper
 # (test/ref/regime_ref.txt, dev/regime_ref.jl); and the regimes by two sweeps, the transform that is linear in the
-# number of regimes, against the model with a functional per regime (order_n.jl); and the variance profile estimated
+# number of regimes, against the model with a functional per regime (order_n.jl), and by blocks of merged regimes (tree.jl); and the variance profile estimated
 # from a series, with the Treasury bill rate of the paper's illustration (profile.jl)
-for f in ("vol.jl", "cov.jl", "seas.jl", "ref.jl", "regimes.jl", "order_n.jl", "profile.jl")
+for f in ("vol.jl", "cov.jl", "seas.jl", "ref.jl", "regimes.jl", "order_n.jl", "tree.jl", "bits.jl", "shortcuts.jl", "profile.jl")
     Base.include(Module(), joinpath(@__DIR__, "extensions", f))
 end
 Base.include(Module(), joinpath(@__DIR__, "kan.jl"))               # the devices of Bao and Kan (src/DFKan*.jl) and the functions that take them

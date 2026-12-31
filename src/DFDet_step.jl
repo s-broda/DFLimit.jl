@@ -105,13 +105,13 @@ function step_model_(D::Determ, V::VolPath, cr::Vector{Float64}, start::Symbol, 
     for x in P.br; any(b -> abs(b - x) < 1e-12, bd) || push!(bd, x); end
     sort!(bd); n = length(bd) - 1
     l = diff(bd); om2 = zeros(n); c = zeros(n); pc = zeros(Int, n); jidx = zeros(Int, n)
+    j = 1; rg = 1; nr = length(V.om)                 # (the pieces and the regimes in order: O(n) in all)
     for i in 1:n
         mid = (bd[i] + bd[i+1]) / 2
-        j = 1; while j < length(P.br) - 1 && mid > P.br[j+1]; j += 1; end
-        rg = vol_regime(V, mid)
+        while j < length(P.br) - 1 && mid > P.br[j+1]; j += 1; end
+        while rg < nr && mid > V.lam[rg+1]; rg += 1; end
         om2[i] = V.om[rg]^2; c[i] = cr[rg]; pc[i] = j
-        q = findfirst(x -> abs(x - bd[i]) < 1e-12, P.jl)
-        q === nothing || (jidx[i] = q)
+        for (q, x) in enumerate(P.jl); abs(x - bd[i]) < 1e-12 && (jidx[i] = q); end
     end
     C1 = sum(c .* l)
     if Mi.start == :stationary
@@ -123,6 +123,9 @@ function step_model_(D::Determ, V::VolPath, cr::Vector{Float64}, start::Symbol, 
     Mi.start == :zero || throw(ArgumentError("step_model: the start must be :zero or :stationary"))
     StepModel(D, P, Mi, V, cr, l, om2, c, pc, bd[1:n], jidx, copy(P.A), copy(P.B), copy(P.L), copy(P.Dv), P.r, P.rp, P.rm, :zero, 0.0, P.N, 0.0, C1)
 end
+"the model M of a zero start with J(0) = g0 instead: Mi the engine's model with that start (its shift y in the functionals' order)"
+step_fixed(M::StepModel, Mi::Model) = StepModel(M.D, M.P, Mi, M.vol, M.cr, M.l, M.om2, M.c, M.pc, M.r0, M.jidx, M.A, M.B, M.Lx, M.Dv,
+                                                M.r, M.rp, M.rm, :fixed, Mi.g0, M.N, 0.0, M.C1)
 """
     step_model(D, V, cr; start = :zero, gls = nothing) -> StepModel
 
@@ -138,10 +141,10 @@ six to nine minutes.  The regime calls take it from `STEP_MIN[]` regimes on.
 """
 function step_model(D::Determ, V::VolPath, cr::Vector{Float64}; start::Symbol = :zero, gls = nothing)
     start in (:zero, :stationary) || throw(ArgumentError("step_model: the start must be :zero or :stationary"))
-    key = hash((:stepmodel, dkey(D), V.lam, V.om, cr, start, gls === nothing ? NaN : Float64(gls)))
+    key = hash((:stepmodel, dkey(D), dkey(V), dkey(cr, UInt(0)), start, gls === nothing ? NaN : Float64(gls)))
     hit = lock(CPLOCK) do; get(VOLCACHE, key, nothing); end
     hit === nothing || return hit::StepModel
-    M = blas1(() -> step_model_(D, V, cr, start, gls))
+    M = blas1f(() -> step_model_(D, V, cr, start, gls), !blas_small(D))
     lock(CPLOCK) do; cache_put!(VOLCACHE, VOLORDER, key, M); end
     M
 end
@@ -376,7 +379,7 @@ the usual size (in the paper's simulation 7.2% at the nominal 5% where :null giv
 comparison can be reproduced.
 
 The limit at the estimated profile is computed like that at a known one; with several hundred observations a first
-value takes under a second (`StepModel`).  A residual that is zero (to rounding) is refused.
+value takes a few milliseconds (`TreeModel`).  A residual that is zero (to rounding) is refused.
 
     V = variance_profile(y, perron(:C, 0.5); lags = 4)
     dist_cdf(perron(:C, 0.5), [tau], 0.0; vol = V)          # the p-value of the t-ratio tau

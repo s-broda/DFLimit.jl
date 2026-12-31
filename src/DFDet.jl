@@ -1892,6 +1892,9 @@ end
 const BLAS_LOCK = ReentrantLock(); const BLAS_DEPTH = Ref(0); const BLAS_SAVED = Ref(1)
 """f() with one BLAS thread when on (`blas1`), as it is otherwise"""
 blas1f(f, on::Bool) = on ? blas1(f) : f()
+"""whether the matrices of the design are so small that BLAS and LAPACK never use more than one thread on them: `blas1` is then left out
+(setting the number of threads takes OpenBLAS 35 microseconds, ten times as long as the preparation of such a design)"""
+blas_small(D::Determ) = length(D.br) * size(D.C, 2) <= 64 && size(D.C, 2) + length(D.br) <= 16
 """whether the transform of the model takes the dense code (LAPACK and BLAS on its small matrices) rather than the static
 one: the path and the loops of `dist_moments` and `coef_cdf_gp` then run with one BLAS thread (with the static code they
 call no BLAS, and the times are the same with or without; t_* and the prepared design always run with one)"""
@@ -3972,7 +3975,7 @@ function prep_cached(D::Determ, gls = nothing)
     key = hash((dkey(D), gls === nothing ? NaN : Float64(gls)))
     lock(CPLOCK) do
         hit = get(PREPCACHE, key, nothing)
-        hit === nothing ? cache_put!(PREPCACHE, PREPORDER, key, blas1(() -> gls === nothing ? prep(D) : prep_gls(D, gls))) : hit
+        hit === nothing ? cache_put!(PREPCACHE, PREPORDER, key, blas1f(() -> gls === nothing ? prep(D) : prep_gls(D, gls), !blas_small(D))) : hit
     end
 end
 
@@ -4445,6 +4448,8 @@ average of the law's table; `shift_both`), with verified = true and outside the 
 two lines or the normal average on the old engines as before.  The keywords engine and method were removed (with rho
 the method of the normal component remains).
 The laws built are kept in a small cache (`empty_caches!` clears it); a vector xs goes over the threads.
+shortcuts = false: every value by the method, also where a fit of its values (many arguments) or fixed coefficients (the three classical laws at
+c = c0 = 0) would serve; the default is set by `DFLimit.shortcuts!`, which describes both.
 """
 dist_cdf(D::Determ, xs::AbstractVector, c::Union{Real,AbstractVector{<:Real}} = 0.0; kw...) = par_dist("dist_cdf", 1, D, xs, c; kw...)
 """
@@ -4464,7 +4469,7 @@ checked evaluation (as in `dist_cdf`).  The other keywords as in `dist_cdf`.
 """
 dist_quantile(D::Determ, p::Real, c::Union{Real,AbstractVector{<:Real}} = 0.0; kw...) = par_quantile("dist_quantile", D, p, c; kw...)
 dist_quantile(D::Determ, p::AbstractVector, c::Union{Real,AbstractVector{<:Real}} = 0.0; kw...) =
-    Float64[par_quantile("dist_quantile", D, pk, c; kw...) for pk in p]
+    par_quantiles("dist_quantile", D, p, c; kw...)
 
 # =====================================================================================================================
 # The coefficient statistic, moments, local power

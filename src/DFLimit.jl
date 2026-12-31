@@ -71,10 +71,14 @@ Base.include(DFDet, joinpath(@__DIR__, "DFDet_line.jl"))   # the line integral f
 # of a pair of complex unit roots at a harmonic frequency (the first t-ratio, hegy_t3_*)
 Base.include(DFDet, joinpath(@__DIR__, "DFDet_vol.jl"))
 Base.include(DFDet, joinpath(@__DIR__, "DFDet_step.jl"))   # regimes at a cost linear in their number: the transform by two sweeps
+Base.include(DFDet, joinpath(@__DIR__, "DFDet_tree.jl"))   # the same on the imaginary axis by blocks of merged regimes
 Base.include(DFDet, joinpath(@__DIR__, "DFDet_cov.jl"))
 Base.include(DFDet, joinpath(@__DIR__, "DFDet_seas.jl"))
 # the t-ratio's distribution by the formula along parabolas (the module DFDet.DFPar, and dist_cdf, dist_pdf, dist_quantile)
 Base.include(DFDet, joinpath(@__DIR__, "DFPar.jl"))
+using .DFDet: dist_cdf_each, dist_quantile_each
+export dist_cdf_each, dist_quantile_each
+using .DFDet: shortcuts!                            # (DFLimit.shortcuts!, not exported)
 using .DFDet: VolPath, volpath, variance_profile, cadf_c0, predictive_c0, hegy_t3_cdf, hegy_t3_pdf, hegy_t3_quantile
 export VolPath, volpath, variance_profile, cadf_c0, predictive_c0, hegy_t3_cdf, hegy_t3_pdf, hegy_t3_quantile
 
@@ -112,6 +116,13 @@ PrecompileTools.@compile_workload begin
     # the general engine: a design beyond the classical cases, and a classical cell it takes
     ltratio_cdf(-2.0, perron(:C, 0.3), -5); ltratio_pdf(-2.0, perron(:C, 0.3), -5)
     ltratio_cdf(-1.0, "SU", -10; c0 = -10)
+    # a variance path estimated from a series (many regimes, by the merged blocks)
+    let y = cumsum(sin.((1:60) .^ 2)), D = trend(1)
+        dist_cdf(D, [-2.5], 0.0; vol = variance_profile(y, D; lags = 1))
+    end
+    # the laws by the merged blocks compile by the number of terms: the common designs, and a fixed start
+    for D in (trend(-1), trend(0), trend(1), perron(:C, 0.3)); dist_cdf(D, [-2.5], 0.0); end
+    dist_cdf(trend(1), [-2.5], -5.0; start = :fixed, gamma0 = 1.0); dist_cdf(trend(1), [-2.5], 0.0; gls = -13.5); dist_quantile(trend(1), 0.05, 0.0)
 end
 
 end # module

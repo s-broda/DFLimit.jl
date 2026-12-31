@@ -17,7 +17,8 @@ module DFPar
 
 using LinearAlgebra
 using SpecialFunctions: erf, erfc
-using ..DFDet: mgfparts, MWork, startmodel, vol_args, fixE1, fixbuf, Model, model, inner_model, prep_cached, Determ, dist_cdf_old, dist_pdf_old
+using ..DFDet: mgfparts, MWork, startmodel, vol_args, fixE1, fixbuf, Model, model, inner_model, prep_cached, Determ, dist_cdf_old, dist_pdf_old,
+                VolPath, step_model_, step_fixed, StepModel, STEP_TREE, TREE_W, TreeModel, TreeWork, tree_model, @fused, tree_eval!
 const TOP = parentmodule(parentmodule(@__MODULE__))          # DFLimit (its classical engine DFExact and case_spec)
 
 export parab2, pcdf, ppdf, pquantile
@@ -151,10 +152,16 @@ mutable struct PQ2
     pkY::Vector{ComplexF64}; pkR::Matrix{ComplexF64} # the peak's root at the nodes: z^2 mu_1 and R = P/(1 - mu_1 s) (`peakroots`)
     pkok::Vector{Bool}                               # panel p: mu_1 found and dominant at its 16 nodes (empty: no peak, cpk = 0)
     chk::Float64; lphi::Float64                      # a fixed start: the nodes' checks (`expchk`): the exponent's error and
+    fits::Vector{Any}                                # the fits of F and f in q (`QFit`, DFPar_fit.jl), or nothing
+    far::Bool                                        # a fixed start far out (`FARCG`): one argument at a time, no blocks
+    nh::Int                                          # the half periods of the rule in y (`nhstart`)
 end                                                  # log of the transform's modulus, the largest (0 without a fixed start)
 
 const PKW = [1.0, 6.0]                              # split a panel when the peak's width < its width/PKW[1] and its distance < PKW[2] widths
 const PKD = Ref(16.0)
+"""the threads that one law may use: all, or one within `serially` (the tasks of `over_laws`, one law each)"""
+nthr() = haskey(task_local_storage(), :dflimit_serial) ? 1 : Threads.nthreads()
+serially(f) = task_local_storage(f, :dflimit_serial, true)
 # the peak above the unit root on the monotone side: P(s) is near zero there, |P| about 1e-4 of its terms at c = 10, so the
 # coefficients interpolated in z (good to 5e-11 relative: one root behaves like c/t, a double pole at z = 0) leave P off by
 # 1e-7 relative and dPsi/dL by 1e-7, jumping where z_c crosses a grid edge (DK, DU, DT at c = 10 to 12, c0 = c - 1:
@@ -304,6 +311,34 @@ the guards are within 1e-5 (dev/paper-parity/check_start.jl); beyond, with c0 !=
 side without a sign"""
 const GLS_FIXED_CG = 200.0
 const GLS_FIXED_CG0 = 50.0
+"""the model of the transform on the imaginary axis for the grid: the merged blocks (`TreeModel`) for many regimes and, with FIXTREE[], for a
+law of one regime (c <= 0) or a few, whose steps are then cut into pieces like any others; the present model otherwise (a fixed start,
+c > 0, trend functions of degree above 7 or more than 12 functions)"""
+function blockmodel(Mo, D::Determ, c, gls, tol::Float64)
+    STEP_TREE[] || return Mo
+    Mo isa StepModel && return tree_model(Mo, tol; reuse = true)
+    FIXTREE[] || return Mo
+    P = inner_model(Mo).P
+    (P.p <= 12 && all(G -> size(G, 1) <= 8, P.g)) || return Mo
+    (Mo isa Model && !(c isa Real && c <= 0)) && return Mo
+    if Mo.start == :fixed
+        Mi = model(prep_cached(D, gls), :fixed, Mo.g0)
+        (Mi.cq == 0 && all(iszero, Mi.bq) && size(Mi.A, 1) == P.N) || return Mo      # (GLS with the start in the denominator: `model_gls_fixed`)
+        V, cr = Mo isa Model ? (VolPath([0.0, 1.0], [1.0]), [Float64(c)]) : (Mo.vol, Mo.cr)
+        return tree_model(step_fixed(step_model_(D, V, cr, :zero, gls), Mi), tol; reuse = true)
+    end
+    if Mo isa Model
+        return tree_model(step_model_(D, VolPath([0.0, 1.0], [1.0]), [Float64(c)], Mo.start, gls), tol; reuse = true)
+    end
+    tree_model(step_model_(D, Mo.vol, Mo.cr, Mo.start, gls), tol; reuse = true)
+end
+const FIXTREE = Ref(true)
+"""a fixed start with max|c| |gamma0| (gamma0 in units of the first regime's standard deviation) above this keeps the route before the blocks
+(December 2026): one argument at a time, with its grid and its guard.  Out there the law of T is concentrated and the rule in y ends too early
+(`nhstart`; no terms, c = -80, gamma0 = 6: F off by 1.5e-6).  On that route the scatter of Psi, which the start's exponent amplifies, leaves the
+table unresolved, the guard trips and the inversion on paths returns the values, right to 1e-12 there; sixteen arguments on common nodes do not
+scatter, and the same error would pass without a warning."""
+const FARCG = Ref(100.0)
 """
     parab2(D, c = 0; c0 = 0, start = :zero, gamma0 = 0, gls = nothing, vol = nothing, tol = 1e-13, zg = 2.0) -> PQ2
 
@@ -317,7 +352,10 @@ function parab2(D, c = 0.0; c0::Real = 0.0, start::Symbol = :zero, gamma0::Real 
     # (one regime: vol_args leaves the model to the engine; a vector c is then its one value, as for dist_cdf)
     VM === nothing && !(c isa Real) && (c = Float64(only(unique(c))))
     Mo = VM === nothing ? (NOCMAX[] || (c isa Real && c > CP2MAX[]) ? cmaxfree(D, c, start, gamma0, gls) : startmodel(D, c, start, gamma0, gls)) : VM
-    cc = VM === nothing ? Float64(c) : 0.0
+    # (by the merged blocks, DFDet_tree.jl: many regimes, and since December 2026 few and one too)
+    far = Mo.start == :fixed && maximum(abs, c) * abs(Mo.g0) / (VM === nothing ? 1.0 : VM.vol.om[1]) > FARCG[]
+    far || (Mo = blockmodel(Mo, D, c, gls, Float64(tol)))
+    cc = Mo isa TreeModel || VM !== nothing ? 0.0 : Float64(c)
     fixed = Mo.start == :fixed                       # (a `Model`, or a `VolModel` with regimes)
     g02 = fixed ? Mo.g0^2 : 0.0; lam = 0.5 + (fixed ? inner_model(Mo).kappa * g02 : 0.0)
     # a fixed start: the noncentral term g0^2 cf adds to the phase of the integrand in z a part (the start's mean shift)
@@ -335,7 +373,7 @@ function parab2(D, c = 0.0; c0::Real = 0.0, start::Symbol = :zero, gamma0::Real 
             "(int delta_0^2)^{1/2}, delta_0 the function of the span that is one at the origin (with regimes over omega_1), must be at most $(GLS_FIXED_CG), and $(GLS_FIXED_CG0) with c0 != 0; it is $(round(cgd; sigdigits = 4)) here"))
     end
     lvl = cg >= (VM === nothing ? 80 : 60) ? 2 : cg >= 25 || (fixed && VM !== nothing) ? 1 : 0
-    gsub == 0 && (gsub = !fixed ? 1 : (2, 4, 6)[lvl+1])   # (a fixed start: ratio sqrt 2 at least, see FINDINGS)
+    given = gsub != 0; given || (gsub = !fixed ? 1 : (2, 4, 6)[lvl+1])   # (a fixed start: ratio sqrt 2 at least, see FINDINGS)
     ratio_up === nothing && (ratio_up = (1.5, 1.2, 1.1)[lvl+1])
     phmax === nothing && (phmax = (4.0, 2.0, 1.0)[lvl+1])
     # and from |c g0| = 25 the transforms at every node (no interpolation in z^2 near zero): the interpolant's relative
@@ -348,6 +386,9 @@ function parab2(D, c = 0.0; c0::Real = 0.0, start::Symbol = :zero, gamma0::Real 
         W = MWork(Mo); Vm = g02 * abs(imag(mgfparts(Mo, cc, complex(0.0, 1e-4), W)[4].cf)) / 1e-4
         zg = min(zg, 1.0); gsub = clamp(ceil(Int, 2 * log(2) * Vm / 6), gsub, 40)
     end
+    if fixed && !shifted && !given && STARTPHASE[]
+        gs = startpanels(Mo, cc, g02, Float64(tol)); gs > gsub && (interp = false; gsub = gs)
+    end
     G = grid2(Mo, cc, fixed, g02, Float64(tol), Float64(zg), Float64(ratio_up), Float64(phmax), ntau, interp, gsub, shifted)
     t2 = time_ns()
     kw = (; c0, start, gamma0, gls, vol)
@@ -355,7 +396,7 @@ function parab2(D, c = 0.0; c0::Real = 0.0, start::Symbol = :zero, gamma0::Real 
     PQ2(G.edges, G.kone, G.z, G.E, G.LE, G.C, G.N, G.r, g02, lam, Float64(c0), G.Rt, G.mumax, G.taum, G.nint, G.ndirect,
         Any[nothing, nothing], nothing, D, c, vol === nothing ? Base.structdiff(kw, (; vol = 0)) : kw, [(t2 - t0) / 1e9, 0.0],
         gsub == 1 ? XW : gsub == 2 ? XW2 : extweights(gsub, DEXT), gsub, VM === nothing ? max(Float64(c), 0.0) : 0.0,
-        sqrt(G.taum), G.fslot, G.fz, G.fE, G.fC, G.fN, 0, G.mu0, Float64(minimum(c)) * max(1.0, g02), pk..., G.chk, G.lphi)
+        sqrt(G.taum), G.fslot, G.fz, G.fE, G.fC, G.fN, 0, G.mu0, Float64(minimum(c)) * max(1.0, g02), pk..., G.chk, G.lphi, Any[nothing, nothing], far, fixed && LONGY[] ? nhstart(Float64.(c), abs(Mo.g0) / (VM === nothing ? 1.0 : VM.vol.om[1])) : NHALF)
 end
 
 """the data at the nodes zs[js] from the engine, into lD, Cz, Nz, cfz (threaded); the nodes' checks (`expchk`) raise
@@ -387,6 +428,22 @@ function direct!(lD, Cz, Nz, cfz, zs, js, Mo, cc, r, fixed, Ws, Bfs, ck::Vector{
     nothing
 end
 
+"many regimes by the merged blocks (`TreeModel`): TREE_W nodes at a time"
+function direct!(lD, Cz, Nz, cfz, zs, js, Mo::TreeModel, cc, r, fixed, Ws, Bfs, ck::Vector{Float64})
+    W = Ws[1]::TreeWork; n = length(js)
+    for q0 in 0:TREE_W:n-1
+        m = min(TREE_W, n - q0)
+        for l in 1:m; W.tau[l] = zs[js[q0+l]]^2; end
+        tree_eval!(W, Mo, m)
+        @inbounds for l in 1:m
+            j = js[q0+l]; lD[j] = W.lD[l]; cfz[j] = fixed ? W.cf[l] : 0.0im
+            for i in 1:r+1; Cz[i, j] = W.C[i, l]; end
+            for i in 1:r; Nz[i, j] = fixed ? W.Nc[i, l] : 0.0im; end
+        end
+    end
+    nothing
+end
+
 "unwrap the imaginary part of x[k] continuing from prev; returns the last"
 function unwrap!(x::AbstractVector{ComplexF64}, prev::Float64)
     @inbounds for k in eachindex(x)
@@ -397,36 +454,88 @@ end
 
 "barycentric interpolation in tau at the nodes zs[js] (Chebyshev points of the first kind tn, weights bw)"
 function tauinterp!(lD, Cz, Nz, cfz, zs, js, tn, bw, Lv, Cv, Nv, cfv, r)
-    ntau = length(tn)
-    @inbounds for j in js
-        x = zs[j]^2; hit = 0; den = 0.0
-        for k in 1:ntau; x == tn[k] && (hit = k); end
-        if hit > 0
-            lD[j] = Lv[hit]; cfz[j] = cfv[hit]
-            for m in 1:r+1; Cz[m, j] = Cv[m, hit]; end
-            for m in 1:r; Nz[m, j] = Nv[m, hit]; end
-            continue
-        end
-        l = 0.0im; cfa = 0.0im
-        for m in 1:r+1; Cz[m, j] = 0; end
-        for m in 1:r; Nz[m, j] = 0; end
+    ntau = length(tn); fixed = any(!iszero, cfv) || any(!iszero, Nv); m = 2 * (fixed ? 2r + 3 : r + 2)
+    Y = zeros(m, ntau); s = zeros(m)      # (the data as real columns: log D, C, and with a fixed start cf, N)
+    @inbounds for k in 1:ntau
+        Y[1, k] = real(Lv[k]); Y[2, k] = imag(Lv[k])
+        for i in 1:r+1; Y[2i+1, k] = real(Cv[i, k]); Y[2i+2, k] = imag(Cv[i, k]); end
+        fixed || continue
+        o = 2r + 4; Y[o+1, k] = real(cfv[k]); Y[o+2, k] = imag(cfv[k])
+        for i in 1:r; Y[o+2i+1, k] = real(Nv[i, k]); Y[o+2i+2, k] = imag(Nv[i, k]); end
+    end
+    nl = 16; S = zeros(nl, m); X = zeros(nl); den = zeros(nl); wl = zeros(nl)          # (sixteen nodes at a time)
+    @inbounds for j0 in 1:nl:length(js)
+        n = min(nl, length(js) - j0 + 1)
+        for l in 1:nl; X[l] = zs[js[j0+min(l, n)-1]]^2; den[l] = 0; end
+        fill!(S, 0.0)
         for k in 1:ntau
-            w = bw[k] / (x - tn[k]); den += w
-            l += w * Lv[k]; cfa += w * cfv[k]
-            for m in 1:r+1; Cz[m, j] += w * Cv[m, k]; end
-            for m in 1:r; Nz[m, j] += w * Nv[m, k]; end
+            t = tn[k]; b = bw[k]
+            @simd ivdep for l in 1:nl; w = b / (X[l] - t); wl[l] = w; den[l] += w; end
+            for i in 1:m; y = Y[i, k]; @simd ivdep for l in 1:nl; S[l, i] = muladd(wl[l], y, S[l, i]); end; end
         end
-        lD[j] = l / den; cfz[j] = cfa / den
-        for m in 1:r+1; Cz[m, j] /= den; end
-        for m in 1:r; Nz[m, j] /= den; end
+        for l in 1:n
+            j = js[j0+l-1]; hit = findfirst(==(X[l]), tn)
+            if hit === nothing; f = 1 / den[l]; for i in 1:m; s[i] = S[l, i] * f; end; else; for i in 1:m; s[i] = Y[i, hit]; end; end
+            lD[j] = complex(s[1], s[2]); for i in 1:r+1; Cz[i, j] = complex(s[2i+1], s[2i+2]); end
+            o = 2r + 4; cfz[j] = fixed ? complex(s[o+1], s[o+2]) : 0.0im
+            for i in 1:r; Nz[i, j] = fixed ? complex(s[o+2i+1], s[o+2i+2]) : 0.0im; end
+        end
     end
     nothing
 end
+"the edges of the geometric part: 0 and 2^-KG to zgp, gsub an octave"
+geoedges(zgp::Float64, gsub::Int) = [0.0; [zgp * 2.0^(-k / gsub) for k in gsub*(KG + round(Int, log2(zgp))):-1:0]]
+"the Gauss nodes of the panels ps, or (head) of the intervals from 0 to their upper edges"
+function panelnodes(edges::Vector{Float64}, ps, head::Bool)
+    z = Vector{Float64}(undef, NG * length(ps)); k = 0
+    @inbounds for p in ps
+        lo = head ? 0.0 : edges[p]; hi = edges[p+1]
+        for g in 1:NG; k += 1; z[k] = (lo + hi) / 2 + (hi - lo) / 2 * GX[g]; end
+    end
+    z
+end
+# OFF, a switch of the checks and not an option of the package: with it on alone the table of a law far out becomes smooth and its guard no longer
+# trips, while the integral in y still ends too early (`LONGY`).  To be turned on with LONGY, once the map of the errors with both on (by |c gamma0|
+# and gamma0, against dev/fastprofile/fixedref.jl and the inversion on paths) is below 1e-9 wherever no guard trips, in all engines at once
+const STARTPHASE = Ref(false)
+const STARTRES = Ref(0.25)                           # the quadratic phase of the start (radians) left on half a panel of the grid
+"""the geometric panels an octave that a fixed start needs.  Its factor exp(g0^2 cf) turns by K radians a unit of log z^2, about z^2 g0^2 times
+the integral of the start's square; the panels' rule follows a linear phase, and leaves K (log 2/gsub)^2/4 of a quadratic one.  K is the
+largest where the integrand is not yet negligible.  (The levels by |c gamma0| above do not see it: the phase is large for a large
+gamma0 at a small |c| too; no terms, c = -2.7, gamma0 = 29 had F off by 5e-5 and an intercept, c = c0 = -6.7, gamma0 = 12 by 8e-8, until
+December 2026, without a warning.)"""
+function startpanels(Mo, cc::Float64, g02::Float64, tol::Float64)
+    Ws = [MWork(Mo)]; r = length(mgfparts(Mo, cc, complex(0.0, 1e-6), Ws[1])[3]); zs = [2.0^(k / 4) for k in -23:8]; n = length(zs)
+    lD = Vector{ComplexF64}(undef, n); C = Matrix{ComplexF64}(undef, r + 1, n); N = Matrix{ComplexF64}(undef, r, n); cf = Vector{ComplexF64}(undef, n)
+    direct!(lD, C, N, cf, zs, 1:n, Mo, cc, r, true, Ws, [fixbuf(max(r, 1))], [0.0, 0.0])
+    K = 0.0
+    for k in 2:n
+        -real(lD[k-1]) / 2 + g02 * real(cf[k-1]) > log(tol) && (K = max(K, g02 * abs(imag(cf[k]) - imag(cf[k-1])) * (2 / log(2))))
+    end
+    clamp(ceil(Int, log(2) / 2 * sqrt(K / STARTRES[])), 1, 40)
+end
+"exp(-log D_V/2 + g0^2 cf), over z if asked (a loop of its own: the grid's arrays are reassigned where they are made)"
+gridlog(lD::Vector{ComplexF64}, cf::Vector{ComplexF64}, g02::Float64) = [-lD[k] / 2 + g02 * cf[k] for k in eachindex(lD)]
+function gridexp(LE::Vector{ComplexF64}, z::Vector{Float64})
+    E = Vector{ComplexF64}(undef, length(z))
+    @inbounds @simd ivdep for k in eachindex(z)
+        a = LE[k]; e = expv(real(a)) / z[k]; s, c = sincosv(imag(a)); E[k] = complex(e * c, e * s)
+    end
+    E
+end
+"exp in a loop that vectorizes: reduction by log 2 in two parts, a polynomial of degree 13 (zero below -700)"
+@inline function expv(x::Float64)
+    y = max(x, -700.0); fn = round(y * 1.4426950408889634); n = unsafe_trunc(Int64, fn)
+    r = muladd(-fn, 6.93147180369123816490e-01, y); r = muladd(-fn, 1.90821492927058770002e-10, r)
+    p = evalpoly(r, (1.0, 1.0, 1 / 2, 1 / 6, 1 / 24, 1 / 120, 1 / 720, 1 / 5040, 1 / 40320, 1 / 362880, 1 / 3628800, 1 / 39916800, 1 / 479001600, 1 / 6227020800))
+    ifelse(x < -700.0, 0.0, p * reinterpret(Float64, (n + 1023) << 52))
+end
+gridmax(lD::Vector{ComplexF64}, cf::Vector{ComplexF64}, g02::Float64) = maximum(k -> exp(-real(lD[k]) / 2 + g02 * real(cf[k])), eachindex(lD))
 
 "the grid in z and the data at its nodes (see `parab2`)"
 function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Float64, ratio_up::Float64, phmax::Float64,
                ntau::Int, interp::Bool, gsub::Int, shifted::Bool = false)
-    nt = Threads.nthreads(); Ws = [MWork(Mo) for _ in 1:nt]
+    nt = Mo isa TreeModel ? 1 : nthr(); Ws = [MWork(Mo) for _ in 1:nt]
     tp = 1e-6; p1 = mgfparts(Mo, cc, complex(0.0, tp), Ws[1]); r = length(p1[3])
     EV = -imag(p1[2]) / (2tp)                       # log D_V = -2 t E V + ... (the probe well inside |t| << 1/E V)
     if EV * tp > 1e-5
@@ -439,16 +548,12 @@ function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Flo
     taum = interp ? min(Rt / 2, 64.0) : 0.0
     # the edges: geometric from 2^-KG to z_g = max(zg, a power of 2 above sqrt(tau_m)), then the panels above
     zgp = zg; while zgp < sqrt(taum); zgp *= 2; end
-    edges = [0.0; [zgp * 2.0^(-k / gsub) for k in gsub*(KG + round(Int, log2(zgp))):-1:0]]
+    edges = geoedges(zgp, gsub)
     kone = findfirst(==(1.0), edges) - 1
     # the nodes of the geometric part
-    nG = NG * (length(edges) - 1)
-    zs = Vector{Float64}(undef, nG)
-    for p in 1:length(edges)-1, g in 1:NG
-        zs[NG*(p-1)+g] = (edges[p] + edges[p+1]) / 2 + (edges[p+1] - edges[p]) / 2 * GX[g]
-    end
+    zs = panelnodes(edges, 1:length(edges)-1, false); nG = length(zs)
     lD = Vector{ComplexF64}(undef, nG); Cz = Matrix{ComplexF64}(undef, r + 1, nG); Nz = Matrix{ComplexF64}(undef, r, nG); cfz = Vector{ComplexF64}(undef, nG)
-    ji = [j for j in 1:nG if zs[j]^2 <= taum]; jd = [j for j in 1:nG if zs[j]^2 > taum]
+    ni = count(z -> z^2 <= taum, zs); ji = 1:ni; jd = ni+1:nG             # (z increases)
     nint = 0; ck = [0.0, 0.0]                       # the nodes' checks (`expchk`): the exponent, log of the modulus
     fp = Int[]; fz = Float64[]; fE = ComplexF64[]; fC = zeros(ComplexF64, r + 1, 0); fN = zeros(ComplexF64, r, 0)
     if taum > 0
@@ -465,12 +570,11 @@ function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Flo
             e = edges[p+1]; (e < 1 && e * e <= taum) || continue
             push!(fp, p)
         end
-        nf = length(fp); fz = Vector{Float64}(undef, NG * nf)
-        for k in 1:nf, g in 1:NG; e = edges[fp[k]+1]; fz[NG*(k-1)+g] = e / 2 + e / 2 * GX[g]; end
+        nf = length(fp); fz = panelnodes(edges, fp, true)
         flD = Vector{ComplexF64}(undef, NG * nf); fC = Matrix{ComplexF64}(undef, r + 1, NG * nf); fN = Matrix{ComplexF64}(undef, r, NG * nf)
         fcf = Vector{ComplexF64}(undef, NG * nf)
         tauinterp!(flD, fC, fN, fcf, fz, 1:NG*nf, tn, bw, Lv, Cv, Nv, cfv, r)
-        fE = [exp(-flD[k] / 2 + g02 * fcf[k]) / fz[k] for k in eachindex(fz)]
+        fE = gridexp(gridlog(flD, fcf, g02), fz)
     end
     fslot = zeros(Int, length(edges) + 400)
     for k in eachindex(fp); fslot[fp[k]] = k; end
@@ -489,6 +593,8 @@ function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Flo
         # concentrated near J(0)^2 int delta_0^2, and the phase g0^2 Im cf of the start's mean shift is the larger one)
         shifted && (rate += g02 * abs(imag(CF[n]) - imag(CF[n-1])) / (zz[n] - zz[n-1]))
         h = min(zlo * (ratio_up - 1), phmax / rate)
+        # (the start's quadratic phase, as in `startpanels`)
+        g02 != 0 && !shifted && STARTPHASE[] && (h = min(h, 2 * sqrt(STARTRES[] / (g02 * abs(imag(CF[n]) - imag(CF[n-1])) / (zz[n]^2 - zz[n-1]^2) + 1e-3))))
         zhi = zlo + h
         for g in 1:NG; zn[g] = (zlo + zhi) / 2 + h / 2 * GX[g]; end
         direct!(lb, cb, nb, fb, zn, 1:NG, Mo, cc, r, fixed, Ws, Bfs, ck)
@@ -496,13 +602,12 @@ function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Flo
         prev = unwrap!(lb, prev)
         append!(zz, zn); append!(LL, lb); append!(CF, fb); push!(Cl, copy(cb)); push!(Nl, copy(nb))
         push!(edges, zhi); zlo = zhi
-        mx = maximum(abs(exp(-real(lb[g]) / 2 + g02 * real(fb[g]))) for g in 1:NG)
+        mx = gridmax(lb, fb, g02)
         (mx < tol && zhi > 8) && break
         zhi > 1e4 && break
     end
     CC = reduce(hcat, Cl); NN = reduce(hcat, Nl)
-    LEv = [-LL[k] / 2 + g02 * CF[k] for k in eachindex(zz)]
-    E = [exp(LEv[k]) / zz[k] for k in eachindex(zz)]
+    LEv = gridlog(LL, CF, g02); E = gridexp(LEv, zz)
     (; edges, kone, z = zz, E, LE = LEv, C = CC, N = NN, r, Rt, mumax, taum, nint, ndirect, fslot, fz, fE, fC, fN, mu0 = ComplexF64.(p1[3]), chk = ck[1], lphi = ck[2])
 end
 
@@ -1914,6 +2019,8 @@ function psid(Q::PQ2, L::Float64, sg::Int, W::PWork)
     psi + log(u1), dpsi + du1 / u1
 end
 
+include("DFPar_batch.jl")
+
 # ------------------------------------------------------------------ the lazy table in L ---------------------------
 const LG0 = -45.0                                    # the table's range [LG0, LTOP]
 const LTOP = 54.0                                    # beyond, Psi = -L/2 + const + A e^{-L/2}
@@ -1937,11 +2044,13 @@ end
 const CC9 = ccdata(9)
 const CC17 = ccdata(17)
 const CC33 = ccdata(33)
+const CC65 = ccdata(65)
 "the mt uniform points of [-1, 1] from the Chebyshev coefficients: mt x n"
 umat(n, mt) = [cos(j * acos(clamp(2 * (i - 1) / (mt - 1) - 1, -1.0, 1.0))) for i in 1:mt, j in 0:n-1]
 const UM9 = umat(9, MTF * 8 + 1)
 const UM17 = umat(17, MTF * 16 + 1)
 const UM33 = umat(33, MTF * 32 + 1)
+const UM65 = umat(65, MTF * 64 + 1)
 
 mutable struct LTab
     sg::Int
@@ -1956,11 +2065,12 @@ mutable struct LTab
     VA::Vector{ComplexF64}; DA::Vector{ComplexF64}; VB::Vector{ComplexF64}   # (Psi = S + e^{-i lam u*} A, B = lam u* A)
     lb::Float64                                      # the break (`turnbreak`): A = 0 at and above, S and A jump there (Inf: none)
     yr::Dict{Tuple{Int,Int},Any}                     # the rules in y of the turning side (`srule2`), by bucket of kappa and length
+    bd::Any                                          # the grid's data for the batches (`BData`), or nothing
 end
 LTab(sg, turn = false, lb = Inf) = LTab(sg, fill(false, NB), zeros(Int32, round(Int, (LTOP - LG0) / WB) * 2^DMAX), Float64[], Float64[], Int[], Int[], ComplexF64[], ComplexF64[], 0, 0.0,
-                turn && TURNOLD[] ? LTOP : LTOP0[], ComplexF64[], turn, ComplexF64[], ComplexF64[], ComplexF64[], lb, Dict{Tuple{Int,Int},Any}())
+                turn && TURNOLD[] ? LTOP : LTOP0[], ComplexF64[], turn, ComplexF64[], ComplexF64[], ComplexF64[], lb, Dict{Tuple{Int,Int},Any}(), nothing)
 const LTOP0 = Ref(12.0)                                  # the first top of the table, above which Psi is fitted (see `fitasy!`)
-const NASY = 10                                      # terms of the asymptotic fit
+const NASY = 10                                      # terms of the asymptotic fit (`fitasy!`)
 const WF = WB / 2^DMAX
 
 function tabof(Q::PQ2, sg::Int)
@@ -1972,9 +2082,28 @@ function tabof(Q::PQ2, sg::Int)
     Q.tabs[i]::LTab
 end
 
+const NOB = zeros(ComplexF64, 3)                     # (no B on the monotone side)
 const TTOL = Ref(2e-12)                              # the last three Chebyshev coefficients of Psi
 const TTOLD = Ref(3e-11)                             # and of dPsi/dL (whose values carry more rounding at small |om|)
 
+"M v[sel] for a real matrix M"
+function rmul(M::Matrix{Float64}, v::Vector{ComplexF64}, sel = eachindex(v))
+    m, n = size(M); a = zeros(m); b = zeros(m); n4 = n - n % 4
+    @inbounds for k in 1:4:n4                        # (four columns at a time)
+        x1 = real(v[sel[k]]); x2 = real(v[sel[k+1]]); x3 = real(v[sel[k+2]]); x4 = real(v[sel[k+3]])
+        y1 = imag(v[sel[k]]); y2 = imag(v[sel[k+1]]); y3 = imag(v[sel[k+2]]); y4 = imag(v[sel[k+3]])
+        @simd ivdep for i in 1:m
+            m1 = M[i, k]; m2 = M[i, k+1]; m3 = M[i, k+2]; m4 = M[i, k+3]
+            a[i] = muladd(m4, x4, muladd(m3, x3, muladd(m2, x2, muladd(m1, x1, a[i]))))
+            b[i] = muladd(m4, y4, muladd(m3, y3, muladd(m2, y2, muladd(m1, y1, b[i]))))
+        end
+    end
+    @inbounds for k in n4+1:n
+        x = real(v[sel[k]]); y = imag(v[sel[k]])
+        @simd ivdep for i in 1:m; a[i] = muladd(M[i, k], x, a[i]); b[i] = muladd(M[i, k], y, b[i]); end
+    end
+    complex.(a, b)
+end
 "Psi and dPsi/dL at the points lo + w (x[k] + 1)/2, k in ks, into v, d"
 function psipts!(v, d, Q::PQ2, T::LTab, lo, w, x, ks, Ws)
     nt = length(Ws)
@@ -1998,7 +2127,8 @@ the Chebyshev tail is not small, then its halves), the values of Psi of a level 
 then stored base by base in the order of the serial fill, so that the table is the same on any number of threads"""
 function buildbases!(Q::PQ2, T::LTab, bs::Vector{Int})
     isempty(bs) && return nothing
-    nt = Threads.nthreads(); Ws = [PWork(Q.r) for _ in 1:nt]
+    batchable(Q) && !T.turn && return buildbatch!(Q, T, bs)
+    nt = nthr(); Ws = [PWork(Q.r) for _ in 1:nt]
     # (the turning side: v = S, d = A, and the tail of B = lam ct e^{-L} A as well)
     # (the new turning route: B, which only the density uses, to TTOLD like dPsi/dL; it is lam u* A, and where A is the
     # small remainder of cancelling oscillatory parts, 1e-13 at lam u* = 3000, its rounding is lifted above TTOL)
@@ -2038,7 +2168,7 @@ function buildbases!(Q::PQ2, T::LTab, bs::Vector{Int})
             for i in todo
                 lo, w = pend[i][2], pend[i][3]
                 T.turn && (for k in ks; bbs[i][k] = Q.lam * ct * exp(-(lo + w * (x33[k] + 1) / 2)) * ds[i][k]; end)
-                cvs[i] = CC[2] * vs[i][sel]; cds[i] = CC[2] * ds[i][sel]; cbs[i] = CC[2] * bbs[i][sel]; ns[i] = nn
+                cvs[i] = rmul(CC[2], vs[i], sel); cds[i] = rmul(CC[2], ds[i], sel); cbs[i] = T.turn ? rmul(CC[2], bbs[i], sel) : NOB; ns[i] = nn
             end
             todo = [i for i in todo if !ok(cvs[i], cds[i], cbs[i])]
         end
@@ -2062,10 +2192,10 @@ function buildbases!(Q::PQ2, T::LTab, bs::Vector{Int})
             U = n == 9 ? UM9 : n == 17 ? UM17 : UM33
             push!(T.off, length(T.V)); push!(T.mt, size(U, 1))
             if T.turn
-                append!(T.V, U * cv); append!(T.Dv, U * (chebder(cv) .* (2 / w)))
-                append!(T.VA, U * cd); append!(T.DA, U * (chebder(cd) .* (2 / w))); append!(T.VB, U * cb)
+                append!(T.V, rmul(U, cv)); append!(T.Dv, rmul(U, chebder(cv) .* (2 / w)))
+                append!(T.VA, rmul(U, cd)); append!(T.DA, rmul(U, chebder(cd) .* (2 / w))); append!(T.VB, rmul(U, cb))
             else
-                append!(T.V, U * cv); append!(T.Dv, U * cd)
+                append!(T.V, rmul(U, cv)); append!(T.Dv, rmul(U, cd))
             end
             push!(T.lo, lo); push!(T.w, w)
             lf = length(T.lo)
@@ -2076,6 +2206,59 @@ function buildbases!(Q::PQ2, T::LTab, bs::Vector{Int})
     end
     nothing
 end
+
+"a leaf of the batched fill: its base (a position in bs), the interval, the depth, the points it has and its values at the 65 points"
+mutable struct BLeaf
+    j::Int; lo::Float64; w::Float64; dep::Int; n::Int
+    v::Vector{ComplexF64}; d::Vector{ComplexF64}; cv::Vector{ComplexF64}; cd::Vector{ComplexF64}
+end
+BLeaf(j::Int, lo::Float64, w::Float64, dep::Int) = BLeaf(j, lo, w, dep, 0, Vector{ComplexF64}(undef, 65), Vector{ComplexF64}(undef, 65), ComplexF64[], ComplexF64[])
+tail3(c::Vector{ComplexF64}) = (n = length(c); max(abs(c[n]), abs(c[n-1]), abs(c[n-2])))
+const LEAF65 = Ref(true)                             # (false: at most 33 points a leaf, as in the fill one argument at a time)
+"""the fill of `buildbases!` by batches (`psivals!`): a leaf takes 9, 17, 33 and 65 points in turn (nested), and is halved where the last
+coefficients, squared by each doubling as those of an analytic function are, say that 65 will not do"""
+function buildbatch!(Q::PQ2, T::LTab, bs::Vector{Int})
+    T.bd === nothing && (T.bd = bdata(Q, T.sg, Val(Q.r + 1), Val(Q.r)))
+    x = CC65[1]; tv = TTOL[]; td = TTOLD[]; mx = LEAF65[] ? 65 : 33
+    pend = [BLeaf(j, BASES[bs[j]], BASES[bs[j]+1] - BASES[bs[j]], 0) for j in eachindex(bs)]; done = BLeaf[]
+    Lt = Float64[]; gt = Int[]; vt = ComplexF64[]; dt = ComplexF64[]
+    while !isempty(pend)
+        empty!(Lt); empty!(gt)
+        for f in pend
+            for k in newpts(f.n); push!(Lt, f.lo + f.w * (x[k] + 1) / 2); push!(gt, tgroup(bs[f.j])); end
+        end
+        N = length(Lt); resize!(vt, N); resize!(dt, N); psivals!(vt, dt, Lt, gt, Q, T, T.bd); T.nev += N
+        m = 0; next = BLeaf[]
+        for f in pend
+            for k in newpts(f.n); m += 1; f.v[k] = vt[m]; f.d[k] = dt[m]; end
+            f.n = f.n == 0 ? 9 : 2 * f.n - 1; n = f.n; M = n == 9 ? CC9[2] : n == 17 ? CC17[2] : n == 33 ? CC33[2] : CC65[2]; sel = 1:64÷(n-1):65
+            f.cv = rmul(M, f.v, sel); f.cd = rmul(M, f.d, sel); a = tail3(f.cv); b = tail3(f.cd)
+            nw = round(Int, f.w / WF); split = f.dep < DMAX && nw >= 2
+            if a <= tv && b <= td
+                push!(done, f)
+            elseif n < mx && !(split && hopeless(max(a, b * (tv / td)), n, mx, tv))
+                push!(next, f)
+            elseif split
+                h = (nw ÷ 2) * WF; push!(next, BLeaf(f.j, f.lo, h, f.dep + 1)); push!(next, BLeaf(f.j, f.lo + h, f.w - h, f.dep + 1))
+            else
+                T.unres = max(T.unres, a, b); push!(done, f)
+            end
+        end
+        pend = next
+    end
+    sort!(done; by = f -> (f.j, f.lo))
+    for f in done
+        n = f.n; U = n == 9 ? UM9 : n == 17 ? UM17 : n == 33 ? UM33 : UM65
+        push!(T.off, length(T.V)); push!(T.mt, size(U, 1)); append!(T.V, rmul(U, f.cv)); append!(T.Dv, rmul(U, f.cd)); push!(T.lo, f.lo); push!(T.w, f.w)
+        for c in round(Int, (f.lo - LG0) / WF)+1:round(Int, (f.lo + f.w - LG0) / WF); T.map[c] = length(T.lo); end
+    end
+    for b in bs; T.built[b] = true; end
+    nothing
+end
+"the points (of 65) a leaf that has n takes next"
+newpts(n::Int) = n == 0 ? (1:8:65) : n == 9 ? (5:8:61) : n == 17 ? (3:4:63) : (2:2:64)
+"will the last coefficients, now a at n points, still be above tol at mx points?  (a = rho^-(n - 1): a power (mx - 1)/(n - 1); 10^2 of doubt)"
+hopeless(a::Float64, n::Int, mx::Int, tol::Float64) = n >= 17 && a^((mx - 1) / (n - 1)) > 100 * tol
 
 """Psi and dPsi/dL (S and A on the turning side) at the point x of [-1, 1] of the leaf [lo, lo + w]; on the turning side the
 ray split where the leaf lies below the break (also at its upper end, the break itself)"""
@@ -2094,8 +2277,16 @@ function chebder(c::Vector{ComplexF64})
     d
 end
 
+"""the bases that nearly every value needs, L from -5 to the first top of the table: with batches they are built together, at the first use of the
+table, and the asymptote fitted; every other base is built by itself.  So the table, and every value, is the same to the last bit whatever was asked
+for before and by how many threads"""
+const CORE = findfirst(==(-5.0), BASES):findfirst(==(LTOP0[]), BASES)-1
+tgroup(b::Int) = b in CORE ? 0 : b
 "make sure that [La, Lb] is tabulated (or, above T.ltop, fitted)"
 function ensure!(Q::PQ2, T::LTab, La::Float64, Lb::Float64)
+    if batchable(Q) && !T.turn && !T.built[CORE[1]]
+        buildbases!(Q, T, collect(CORE)); isempty(T.asy) && T.ltop < LTOP && fitasy!(Q, T)
+    end
     b1 = clamp(searchsortedlast(BASES, La), 1, NB); b2 = clamp(searchsortedlast(BASES, min(Lb, T.ltop - 1e-9)), 1, NB)
     buildbases!(Q, T, [b for b in b1:b2 if !T.built[b]])
     Lb >= T.ltop && isempty(T.asy) && T.ltop < LTOP && fitasy!(Q, T)
@@ -2104,23 +2295,29 @@ end
 """above the table: Psi(om) = -L/2 + C + sum_j a_j om^{-j/2} (the expansion of phi in u/sqrt(om), convergent for large om),
 fitted (NASY terms, least squares) on [ltop - 3, ltop]; where the fit misses Psi or dPsi/dL there by more than 1e-12 or
 1e-11 the table is extended by a base interval and the fit repeated (up to LTOP, above which the one-term form is used)"""
+const ASYTOL = Ref(1e-12)                            # (the fit's largest error in Psi; ten times it in dPsi/dL)
+"the fit's points in L (from lo), the powers of x/xs there and their orthogonal factors, for a base interval of width w"
+function asyfit(w::Float64)
+    Ls = collect(range(0.0, w; length = 49)); x = [exp(-(L - w) / 2) for L in Ls]; xs = maximum(x)
+    A = [(xi / xs)^j for xi in x, j in 0:NASY-1]; F = qr(A)
+    (; Ls, x, xs, A, Qt = Matrix(Matrix(F.Q)'), R = UpperTriangular(F.R), DA = [(j / 2) * (xi / xs)^j for xi in x, j in 0:NASY-1])
+end
+const ASYFIT = Dict(w => asyfit(w) for w in unique(diff(BASES)))
 function fitasy!(Q::PQ2, T::LTab)
     while true
         b = clamp(searchsortedlast(BASES, T.ltop - 1e-9), 1, NB)
         T.built[b] || buildbase!(Q, T, b)
-        lo = BASES[b]; hi = BASES[b+1]
-        Ls = range(lo, hi; length = 49)
-        x = [exp(-(L - hi) / 2) for L in Ls]; xs = maximum(x)
-        A = [(xi / xs)^j for xi in x, j in 0:NASY-1]
-        y = [lookup(T, min(L, hi - 1e-12), false) + L / 2 for L in Ls]
-        cf = A \ y
-        res = maximum(abs, A * cf .- y)
-        dmod = [-0.5 - sum((j / 2) * cf[j+1] * (x[i] / xs)^j for j in 0:NASY-1) for i in eachindex(Ls)]
-        dres = maximum(abs(dmod[i] - lookup(T, min(Ls[i], hi - 1e-12), true)) for i in eachindex(Ls))
-        if (res <= 1e-12 && dres <= 1e-11) || hi >= LTOP
+        lo = BASES[b]; hi = BASES[b+1]; H = ASYFIT[hi-lo]; xs = H.xs
+        y = [lookup(T, min(lo + l, hi - 1e-12), false) + (lo + l) / 2 for l in H.Ls]
+        cf = Vector{ComplexF64}(undef, NASY); qy = rmul(H.Qt, y)
+        cf .= complex.(H.R \ real.(qy), H.R \ imag.(qy))
+        fy = rmul(H.A, cf); dy = rmul(H.DA, cf)
+        res = maximum(i -> abs(fy[i] - y[i]), eachindex(y))
+        dres = maximum(i -> abs(-0.5 - dy[i] - lookup(T, min(lo + H.Ls[i], hi - 1e-12), true)), eachindex(y))
+        if (res <= ASYTOL[] && dres <= 10 * ASYTOL[]) || hi >= LTOP
             T.ltop = hi
             T.asy = [cf[j+1] / xs^j for j in 0:NASY-1]
-            hi >= LTOP && !(res <= 1e-12 && dres <= 1e-11) && (T.asy = ComplexF64[])   # (the one-term form at LTOP)
+            hi >= LTOP && !(res <= ASYTOL[] && dres <= 10 * ASYTOL[]) && (T.asy = ComplexF64[])   # (the one-term form at LTOP)
             return nothing
         end
         T.ltop = BASES[b+2]
@@ -2152,11 +2349,11 @@ end
 end
 "the quintic interpolation of the uniform table tb (one of T's arrays) at L"
 @inline function interp6(T::LTab, tb::Vector{ComplexF64}, L::Float64)
-    c = floor(Int, (L - LG0) / WF) + 1
+    c = unsafe_trunc(Int, (L - LG0) / WF) + 1        # (LG0 <= L < LTOP: `lookup`)
     @inbounds lf = Int(T.map[c])
     @inbounds mt = T.mt[lf]
     @inbounds x = (L - T.lo[lf]) / T.w[lf] * (mt - 1) + 1
-    k = clamp(floor(Int, x), 3, mt - 3); s = x - k
+    k = clamp(unsafe_trunc(Int, x), 3, mt - 3); s = x - k
     @inbounds o = T.off[lf] + k
     @inbounds begin
         d0 = s + 2; d1 = s + 1; d2 = s; d3 = s - 1; d4 = s - 2; d5 = s - 3
@@ -2183,6 +2380,19 @@ end
 struct YN
     ylog::Vector{Float64}; yc::Vector{Float64}; ys::Vector{Float64}; yw::Vector{Float64}; yend::Vector{Int}; neul::Int
     eps::Float64; edges::Vector{Float64}
+    # for `yfast`: the kernel times the weights, Euler's among them; the moments sum_{i <= m} k_i y_i^j (j = 0:NASY-1) and of log y_i
+    kr::Vector{Float64}; ki::Vector{Float64}; mr::Matrix{Float64}; mi::Matrix{Float64}; lr::Vector{Float64}; li::Vector{Float64}
+end
+function YN(ylog, yc, ys, yw, yend, neul, eps, edges)
+    np = length(yend); first = np - neul; b = [binomial(big(neul), j) / big(2)^neul for j in 0:neul]; n = length(ylog)
+    kr = zeros(n); ki = zeros(n); mr = zeros(NASY, n + 1); mi = zeros(NASY, n + 1); lr = zeros(n + 1); li = zeros(n + 1); p = 1
+    for m in 1:n
+        while m > yend[p]; p += 1; end
+        e = p <= first ? 1.0 : Float64(sum(b[p-first+1:end])); kr[m] = e * yw[m] * yc[m]; ki[m] = e * yw[m] * ys[m]; y = exp(ylog[m] / 2); yp = 1.0
+        for j in 1:NASY; mr[j, m+1] = mr[j, m] + kr[m] * yp; mi[j, m+1] = mi[j, m] + ki[m] * yp; yp *= y; end
+        lr[m+1] = lr[m] + kr[m] * ylog[m]; li[m+1] = li[m] + ki[m] * ylog[m]
+    end
+    YN(ylog, yc, ys, yw, yend, neul, eps, edges, kr, ki, mr, mi, lr, li)
 end
 function ynodes(nhalf::Int, ngy::Int, neul::Int; kmin::Int = -24, ngf::Int = 16, ngs::Int = 8, kfine::Int = -13, osub::Int = 1,
                 nfh::Int = 0, ngyf::Int = ngy)
@@ -2218,7 +2428,7 @@ const YNS = [ynodes(NHALF, 10, 20; osub = 1), ynodes(NHALF, 10, 20; osub = 2, nf
 const YN0 = YNS[1]
 const YMAX = sqrt(NHALF * pi)
 "the rule in y for the law: octaves split in osub = 1 (c >= -20), 2 (to -60), 3 (to -200), 4"
-yrule(Q) = (cm = Q.cmin; YNS[cm >= -20 ? 1 : cm >= -60 ? 2 : cm >= -200 ? 3 : 4])
+yrule(Q) = ybase(yrulek(Q), Q.nh)
 """the rule in y on the side where the parabola turns: the window's edges leave in S and A chirps of frequency
 |1 - rho_e (1 - mu)| and |rho_e - 1| (1 - mu) in y^2, rho_e = CHIR1, CHIR2, of amplitude exp(-(CHIS lam u*)^2 / 2), so they
 end at y = sqrt(8 / CHIS) / sqrt(1 - mu) (21 at x*): octaves in 8 with 32 points, half periods to y = sqrt(170 pi) = 23.1"""
@@ -2266,6 +2476,49 @@ function srule(m::Float64)
     k = floor(Int, log2(m / MCH)); lock(() -> get!(() -> ychirp(k), YCH, k), YCHLOCK)
 end
 
+const YFAST = Ref(true)                              # (false: `yraw` node by node)
+"""the sum over Y's nodes of exp(i s y^2) G(L): above T.ltop from the moments of the rule (G + L/2 is a polynomial in y there), below by the
+quintic interpolation of `interp6`, the nodes of a leaf in one loop"""
+function yfast(T::LTab, tb::Vector{ComplexF64}, lq::Float64, s::Int, der::Bool, Y::YN)
+    ylog = Y.ylog; kr = Y.kr; ki = Y.ki; n = length(ylog)
+    m = searchsortedlast(ylog, lq - T.ltop)          # (the nodes 1:m: L >= ltop)
+    x = exp((T.ltop - lq) / 2); xp = 1.0; ar = 0.0; ai = 0.0
+    @inbounds for j in 0:NASY-1
+        a = (der ? -j / 2 : 1.0) * T.asy[j+1] * xp; u = Y.mr[j+1, m+1]; v = s * Y.mi[j+1, m+1]
+        ar += real(a) * u - imag(a) * v; ai += real(a) * v + imag(a) * u; xp *= x
+    end
+    u = Y.mr[1, m+1]; v = s * Y.mi[1, m+1]
+    if der; ar -= u / 2; ai -= v / 2
+    else; ar -= (lq * u - Y.lr[m+1]) / 2; ai -= (lq * v - s * Y.li[m+1]) / 2; end
+    m += 1
+    GC.@preserve tb begin
+        pt = Ptr{Float64}(pointer(tb))
+        @inbounds while m <= n
+            L = lq - ylog[m]; lf = Int(T.map[unsafe_trunc(Int, (L - LG0) / WF)+1]); lo = T.lo[lf]; mt = T.mt[lf]
+            m2 = min(n, searchsortedlast(ylog, lq - lo, m, n, Base.Order.Forward)); m2 = max(m2, m)
+            sr, si = yleaf(pt, ylog, kr, ki, lq - lo, (mt - 1) / T.w[lf], mt - 3, 2 * T.off[lf], Float64(s), m, m2); ar += sr; ai += si
+            m = m2 + 1
+        end
+    end
+    complex(ar, ai)
+end
+@inline ld2(p::Ptr{Float64}, o::Int) = (unsafe_load(p, o - 1), unsafe_load(p, o))
+function yleaf(pt::Ptr{Float64}, ylog::Vector{Float64}, kr::Vector{Float64}, ki::Vector{Float64}, dl::Float64, sc::Float64, kmax::Int, off::Int, sg::Float64, m1::Int, m2::Int)
+    ar = 0.0; ai = 0.0
+    @inbounds @simd for m in m1:m2
+        x = muladd(dl - ylog[m], sc, 1.0); k = min(max(unsafe_trunc(Int, x), 3), kmax); s = x - k; o = off + 2k
+        d0 = s + 2; d1 = s + 1; d3 = s - 1; d4 = s - 2; d5 = s - 3
+        p01 = d0 * d1; p012 = p01 * s; p0123 = p012 * d3
+        q45 = d4 * d5; q345 = d3 * q45; q2345 = s * q345
+        l0 = d1 * q2345 * (-1 / 120); l1 = d0 * q2345 * (1 / 24); l2 = p01 * q345 * (-1 / 12); l3 = p012 * q45 * (1 / 12); l4 = p0123 * d5 * (-1 / 24); l5 = p0123 * d4 * (1 / 120)
+        a0, b0 = ld2(pt, o - 4); a1, b1 = ld2(pt, o - 2); a2, b2 = ld2(pt, o); a3, b3 = ld2(pt, o + 2); a4, b4 = ld2(pt, o + 4); a5, b5 = ld2(pt, o + 6)
+        vr = muladd(l0, a0, muladd(l1, a1, muladd(l2, a2, muladd(l3, a3, muladd(l4, a4, l5 * a5)))))
+        vi = muladd(l0, b0, muladd(l1, b1, muladd(l2, b2, muladd(l3, b3, muladd(l4, b4, l5 * b5)))))
+        kk = sg * ki[m]
+        ar = muladd(kr[m], vr, muladd(-kk, vi, ar)); ai = muladd(kr[m], vi, muladd(kk, vr, ai))
+    end
+    ar, ai
+end
 """2 int_0^inf exp(i s y^2) G(L) dy, L = lq - 2 log y, with G = Psi (S on the turning side) or dPsi/dL (isA false) or the
 chirp amplitude A or A' + i B (isA true); the first panel [0, eps] from G's behaviour at large L.  G may jump at y = yb (the
 image of the turning table's break): the panel that contains yb is then taken in two"""
@@ -2276,6 +2529,9 @@ function yraw(T::LTab, lq::Float64, s::Int, der::Bool, isA::Bool, Y::YN, yb::Flo
     else
         de = lookup(T, Le, true)                     # Psi = Psi(L_eps) + log(y/eps) (+ O(y)), dPsi/dL = -1/2 + (dPsi(L_eps) + 1/2) y/eps
         der ? Y.eps * (-0.5 + (de + 0.5) / 2) : Y.eps * (lookup(T, Le, false) - 1 + (de + 0.5))
+    end
+    if YFAST[] && !isA && !(Y.eps < yb < Y.edges[end]) && !isempty(T.asy) && lq - Y.ylog[end] > LG0
+        return 2 * (acc + yfast(T, der ? T.Dv : T.V, lq, s, der, Y))
     end
     np = length(Y.yend); neul = Y.neul; first = np - neul
     ebuf = Vector{ComplexF64}(undef, neul + 1); k0 = 1
@@ -2500,13 +2756,13 @@ function yplan(Q::PQ2, q::Float64, sg::Int, Yin::Union{YN,Nothing})
         if abs(mu) < MUS
             # (near x*: `yrawA_near` reaches L = lq + log|mu| - 2 log Y_1; below, A ~ om^(1 + r/2) is negligible (unbuilt
             # cells of the table give A = 0), so the table is not built to LG0 as on the old route)
-            Y = Yin === nothing ? ybase(k, nhfor(yb)) : Yin
+            Y = Yin === nothing ? ybase(k, max(Q.nh, nhfor(yb))) : Yin
             lo = max(LG0, min(lq - Y.ylog[end], lq + log(max(abs(mu), 1e-12)) - 2 * log(Y.edges[end]))) - 1e-9
             return (T, lq, 1, Y, Y, mu, 0.0, lo, max(lq - 2 * log(Y.eps), LA1))
         end
         lqe = lq + log(abs(mu))
-        Y = Yin === nothing ? ybase(k, nhfor(sqrt(abs(mu)) * yb)) : Yin
-        YS = Yin === nothing ? srule2(Q, T, k, kap, mu, nhfor(yb)) : Yin
+        Y = Yin === nothing ? ybase(k, max(Q.nh, nhfor(sqrt(abs(mu)) * yb))) : Yin
+        YS = Yin === nothing ? srule2(Q, T, k, kap, mu, max(Q.nh, nhfor(yb))) : Yin
         lo = min(lq - YS.ylog[end], lqe - Y.ylog[end]) - 1e-9
         if YDE[]                                     # (the head to Y_h, the DE tail's nodes to x = Y_h^2 + 124)
             ybe = sqrt(abs(mu)) * yb
@@ -2677,6 +2933,19 @@ the break's image lies past the rule, where the chirp that S carries below it ha
 constant over the Euler part, and the rule integrates S = Psi as if there were no break)"""
 nhfor(yb::Float64) = (n = (yb / 0.95)^2 / pi + 21; n <= NHALF ? NHALF : n > NHMAX ? NHALF : 32 * ceil(Int, n / 32))
 const NHMAX = 512
+# OFF, as STARTPHASE and with it: what is missing is the map of the errors and the cost, and the same rule in the C and MATLAB engines
+const LONGY = Ref(false)
+"""the half periods of the rule in y with a fixed start at g (units of the first regime's standard deviation).  Where T is concentrated, about m
+with a spread sd << m, Psi(q^2/(4 y^2)) at q near m has a factor exp(-i y^2 (T/q)^2) that cancels the turning of the kernel, and the
+integrand dies out only like exp(-2 (sd y^2/m)^2): Euler's averages of a rule that ends before it see no alternating series.
+To 1e-13 at y^2 = 3.9 m/sd.  For a large g, m = |c| a^{1/2} g, a = int e^{2cr} dr, and sd^2 = (1 + e^{2c} + 2 e^{2c}/a)/4 (from 1 at c = 0 down to
+1/4); with g^2 + 1 for g^2 the mass of a zero start is covered too, whose 64 half periods are enough down to c = -500."""
+function nhstart(c, g::Float64)
+    n = maximum(c) do ci
+        a = abs(ci) < 1e-8 ? 1.0 : expm1(2ci) / (2ci); abs(ci) * sqrt(a * (1 + g * g)) / sqrt((1 + exp(2ci) + 2 * exp(2ci) / a) / 4)
+    end
+    clamp(32 * ceil(Int, (3.9 * n / pi + 21) / 32), NHALF, NHMAX)
+end
 const NGC2 = 12
 """the rule in y for S on the turning side (the ray split): the base rule, and where |mu| > 2 the half periods of
 exp(i |mu|_max y^2) below y_top = sqrt(theta_b / kappa_lo) merged in with NGC2 points each (S carries the chirp e^{-i lam u*} A
@@ -2884,10 +3153,19 @@ function prefill!(Q::PQ2, qs)
 end
 "the vector length from which `pcdf` and `ppdf` of a vector split it over the threads (the break-even measured on four threads: 8 values 1.0 times as fast, 16 values 1.5 times)"
 const NTHR = Ref(16)
-for (fv, fs) in ((:pcdf, :pcdf), (:ppdf, :ppdf))
-    @eval function $fv(Q::PQ2, qs::AbstractVector{<:Real})
+"""the shortcuts, on or off for every call that does not say (`DFLimit.shortcuts!`): the fit of F and f in q for calls with many arguments (DFPar_fit.jl) and the
+fixed coefficients of the three classical laws (DFClassic.jl); false: every value by the method"""
+const SHORTCUTS = Ref(true)
+include("DFClassic.jl")
+include("DFPar_fit.jl")
+for (fv, fs, fd, wh) in ((:pcdf, :pcdf, :pcdf_direct, 1), (:ppdf, :ppdf, :ppdf_direct, 2))
+    @eval function $fv(Q::PQ2, qs::AbstractVector{<:Real}, short::Bool = SHORTCUTS[])
+        (short && length(qs) >= FITMIN[] && !above(Q) && !Q.far) || return $fd(Q, qs)
+        fitted(Q, qs, $wh, $fd)
+    end
+    @eval function $fd(Q::PQ2, qs::AbstractVector{<:Real})
         n = length(qs); out = Vector{Float64}(undef, n)
-        if Threads.nthreads() > 1 && n >= NTHR[] && !above(Q)
+        if n >= NTHR[] && nthr() > 1 && !above(Q)
             prefill!(Q, qs)
             # (a guard that has tripped hands values on to an engine and counts them: then serially)
             if !(unresolved(Q, -1.0) || unresolved(Q, 1.0))
@@ -2921,7 +3199,9 @@ function pquantile(Q::PQ2, p::Real; x0::Real = -1.5, tol::Real = 1e-11)
         F == 0 && return x
         F < 0 ? (lo = x) : (hi = x)
         f = ppdf(Q, x)
-        xn = f > 0 ? x - F / f : NaN
+        xn = 0 < f < Inf ? x - F / f : NaN                # (c0 > 0: f is infinite at the turning point, where a step would be 0)
+        # (converged: also where rounding puts the step just outside the bracket, from which the bisection would move away)
+        abs(xn - x) < tol * max(1.0, abs(x)) && return xn
         (isfinite(xn) && lo < xn < hi) || (xn = (lo + hi) / 2)
         (abs(xn - x) < tol * max(1.0, abs(x)) || hi - lo < tol * max(1.0, abs(x))) && return xn
         x = xn
@@ -3174,7 +3454,7 @@ sval(S::SQ, sg::Int, L::Float64) = L >= log(S.eta) + SLTAY ? staylor(S, sg, L) :
 its halves; a level's values over the threads), the values from `sval`"""
 function sbuild!(S::SQ, T::LTab, bs::Vector{Int})
     isempty(bs) && return nothing
-    nt = Threads.nthreads(); sg = T.sg
+    nt = nthr(); sg = T.sg
     ok(cv, cd) = maximum(abs, cv[end-2:end]) <= TTOL[] && maximum(abs, cd[end-2:end]) <= TTOLD[]
     x33 = CC33[1]
     pend = Tuple{Int,Float64,Float64,Int}[(j, BASES[b], BASES[b+1] - BASES[b], 0) for (j, b) in enumerate(bs)]
@@ -3222,7 +3502,7 @@ function sbuild!(S::SQ, T::LTab, bs::Vector{Int})
             ok(cv, cd) || (T.unres = max(T.unres, maximum(abs, cv[end-2:end]), maximum(abs, cd[end-2:end])))
             U = n == 9 ? UM9 : n == 17 ? UM17 : UM33
             push!(T.off, length(T.V)); push!(T.mt, size(U, 1))
-            append!(T.V, U * cv); append!(T.Dv, U * cd)
+            append!(T.V, rmul(U, cv)); append!(T.Dv, rmul(U, cd))
             push!(T.lo, lo); push!(T.w, w)
             lf = length(T.lo)
             c1 = round(Int, (lo - LG0) / WF) + 1; c2 = round(Int, (lo + w - LG0) / WF)
@@ -3288,7 +3568,7 @@ end
 for fs in (:scdf, :spdf)
     @eval function $fs(S::SQ, qs::AbstractVector{<:Real})
         n = length(qs); out = Vector{Float64}(undef, n)
-        if Threads.nthreads() > 1 && n >= NTHR[]
+        if n >= NTHR[] && nthr() > 1
             sprefill!(S, qs)
             Threads.@threads for i in 1:n; @inbounds out[i] = $fs(S, qs[firstindex(qs)+i-1]); end
             return out
@@ -3349,7 +3629,8 @@ function par_args(fn::String, c, c0, start::Symbol, gamma0, vol)
 end
 
 # the laws built (a few, the last used first), behind one lock: a law's tables are filled on first use and are not safe to
-# fill from two tasks at once, so an evaluation holds the lock (the threads of one vector call only read the tables)
+# fill from two tasks at once, so an evaluation of a law in the cache holds the lock (the threads of one vector call only
+# read the tables); a law not yet in it is built without the lock (`par_with`)
 const LAWS = Dict{UInt,DFPar.PQ2}()
 const LAWORDER = UInt[]
 const LAWLOCK = ReentrantLock()
@@ -3360,19 +3641,38 @@ const SLAWS = Dict{UInt,DFPar.SQ}()
 const SLAWORDER = UInt[]
 """empty the cache of laws (`empty_caches!` calls it)"""
 par_clear!() = (lock(LAWLOCK) do; empty!(LAWS); empty!(LAWORDER); empty!(SLAWS); empty!(SLAWORDER); end; nothing)
+"the key of a law in the cache"
+par_key(D::Determ, c, c0::Float64, start::Symbol, gamma0::Float64, gls, vol) =
+    hash((dkey(D), D.detrend, c isa Real ? Float64(c) : Float64.(c), c0, start, start == :fixed ? gamma0 : 0.0,
+          gls === nothing ? NaN : Float64(gls), vol === nothing ? UInt(0) : dkey(vol)))
+"the law of this key, now the last used, or nothing; and a law put into the cache (both with LAWLOCK held)"
+function par_hit(key::UInt)
+    Q = get(LAWS, key, nothing); Q === nothing && return nothing
+    i = findfirst(==(key), LAWORDER); deleteat!(LAWORDER, i); push!(LAWORDER, key)
+    Q
+end
+function par_put!(key::UInt, Q)
+    haskey(LAWS, key) && return nothing
+    length(LAWORDER) >= NLAWS && delete!(LAWS, popfirst!(LAWORDER))
+    LAWS[key] = Q; push!(LAWORDER, key)
+    nothing
+end
 """the law of (D, c, c0, start, gamma0, gls, vol) from the cache, or built (call with LAWLOCK held)"""
 function par_law(D::Determ, c, c0::Float64, start::Symbol, gamma0::Float64, gls, vol)
-    key = hash((dkey(D), D.detrend, c isa Real ? Float64(c) : Float64.(c), c0, start, start == :fixed ? gamma0 : 0.0,
-                gls === nothing ? NaN : Float64(gls), vol === nothing ? nothing : (vol.lam, vol.om)))
-    Q = get(LAWS, key, nothing)
-    if Q === nothing
-        Q = DFPar.parab2(D, c; c0, start, gamma0, gls, vol)
-        length(LAWORDER) >= NLAWS && delete!(LAWS, popfirst!(LAWORDER))
-        LAWS[key] = Q; push!(LAWORDER, key)
-    else
-        i = findfirst(==(key), LAWORDER); deleteat!(LAWORDER, i); push!(LAWORDER, key)
-    end
+    key = par_key(D, c, c0, start, gamma0, gls, vol); Q = par_hit(key)
+    Q === nothing && (Q = DFPar.parab2(D, c; c0, start, gamma0, gls, vol); par_put!(key, Q))
     Q
+end
+"""f(Q) for the law Q of these arguments: a law of the cache under the lock; a new one is built, and first evaluated, by the task that
+asks for it, without the lock (nobody else has it yet), and goes into the cache afterwards (if keep), so that tasks that ask
+for different new laws run side by side"""
+function par_with(f, keep::Bool, D::Determ, c, c0::Float64, start::Symbol, gamma0::Float64, gls, vol)
+    key = par_key(D, c, c0, start, gamma0, gls, vol)
+    v = lock(LAWLOCK) do; Q = par_hit(key); Q === nothing ? nothing : f(Q); end
+    v === nothing || return v
+    Q = DFPar.parab2(D, c; c0, start, gamma0, gls, vol); w = f(Q)
+    keep && lock(() -> par_put!(key, Q), LAWLOCK)
+    w
 end
 """the law of rho tau_{c0} + rb Z (0 < rho < 1) on the shift of the argument from the cache, or built from the law of
 tau_{c0} (`par_law`; call with LAWLOCK held)"""
@@ -3423,40 +3723,143 @@ end
 rho != 1 through the old functions (`dist_cdf_old`, `dist_pdf_old`, with all their keywords), whose normal component is
 computed by the shift of the argument by default (`cov_method`, `shift_both`)"""
 function par_dist(fn::String, which::Int, D::Determ, xs::AbstractVector, c; c0::Real = 0.0, start::Symbol = :zero, gamma0::Real = 0.0,
-                  gls = nothing, vol = nothing, rho::Real = 1.0, verified::Bool = false, vtol::Real = 1e-9, kw...)
+                  gls = nothing, vol = nothing, rho::Real = 1.0, verified::Bool = false, vtol::Real = 1e-9, shortcuts::Bool = DFPar.SHORTCUTS[], kw...)
     # the distribution function is returned in [0, 1]: far in the tails the rounding, of the order of the accuracy, can
     # carry a value across 0 or 1 (1 + 1.1e-10 at c = -300 with a fixed start); NaN is kept
     rho != 1 && return unit01(which, (which == 1 ? dist_cdf_old : dist_pdf_old)(D, xs, c; c0, start, gamma0, gls, vol, rho, verified, vtol, kw...))
     par_check(fn, c, kw, verified)
     par_args(fn, c, c0, start, gamma0, vol)
-    xv = Float64[x for x in xs]
-    v = lock(LAWLOCK) do
-        Q = par_law(D, c, Float64(c0), start, Float64(gamma0), gls, vol)
-        which == 1 ? DFPar.pcdf(Q, xv) : DFPar.ppdf(Q, xv)
-    end::Vector{Float64}
+    xv = Float64[x for x in xs]; short = shortcuts && !verified
+    if short && (k = par_classic(D, c, c0, start, gls, vol)) !== nothing
+        L = DFPar.DFClassic.law(k); return which == 1 ? DFPar.DFClassic.cdf(L, xv, DFPar.nthr()) : DFPar.DFClassic.pdf(L, xv, DFPar.nthr())
+    end
+    v = par_with(Q -> which == 1 ? DFPar.pcdf(Q, xv, short) : DFPar.ppdf(Q, xv, short), true, D, c, Float64(c0), start, Float64(gamma0), gls, vol)::Vector{Float64}
     verified && par_verify(fn, which, v, D, xv, c, Float64(c0), start, Float64(gamma0), gls, vol, Float64(vtol), kw)
     unit01(which, v)
 end
+"""-1, 0, 1 if the law is one of the three without a parameter (`DFClassic`: trend(-1), trend(0), trend(1) at c = c0 = 0, a zero start, a constant
+variance, no GLS detrending), else nothing"""
+function par_classic(D::Determ, c, c0::Real, start::Symbol, gls, vol)
+    (all(iszero, c) && (c isa Real || length(c) == 1 && vol !== nothing) && c0 == 0 && start == :zero && gls === nothing && (vol === nothing || nregimes(vol) == 1)) || return nothing
+    for (i, E) in enumerate(CLASSIC_D); D.C == E.C && D.loc == E.loc && D.br == E.br && D.detrend == E.detrend && return i - 2; end
+    nothing
+end
+const CLASSIC_D = (trend(-1), trend(0), trend(1))
 unit01(which::Int, v) = which == 1 ? clamp.(v, 0.0, 1.0) : v
-"""dist_quantile: the formula's quantile, and with verified = true F(x) - p by the old checked evaluation"""
-function par_quantile(fn::String, D::Determ, p::Real, c; x0 = nothing, tol = nothing, c0::Real = 0.0, start::Symbol = :zero,
-                      gamma0::Real = 0.0, gls = nothing, vol = nothing, rho::Real = 1.0, verified::Bool = false, vtol::Real = 1e-9, kw...)
+# ---------- many laws in one call: the threads over the laws, each law on one of them ----------
+"the i-th of a (one for every law, or a Ref: the same for all)"
+each1(a, i::Int) = a isa AbstractVector ? a[i] : a isa Base.RefValue ? a[] : a
+"""vals(i) -> the value of element i of N, whose law has the key keys[i]: the elements of one law go to one task, which runs serially
+(`DFPar.serially`), four tasks at a time on four threads; g(is, keep) computes the elements is of one law"""
+function over_laws(g, keys::Vector{UInt})
+    pos = Dict{UInt,Int}(); groups = Vector{Int}[]
+    for (i, k) in enumerate(keys); j = get!(pos, k, length(groups) + 1); j > length(groups) ? push!(groups, [i]) : push!(groups[j], i); end
+    m = length(groups); keep = m <= NLAWS; nt = min(DFPar.nthr(), m)
+    nt <= 1 && (for G in groups; g(G, keep); end; return nothing)
+    nxt = Threads.Atomic{Int}(1)
+    blas1() do
+        @sync for _ in 1:nt
+            Threads.@spawn DFPar.serially() do
+                while (j = Threads.atomic_add!(nxt, 1)) <= m; g(groups[j], keep); end
+            end
+        end
+    end
+    nothing
+end
+function each_args(fn::String, a...)
+    n = 0
+    for v in a
+        v isa AbstractVector || continue
+        n == 0 && (n = length(v)); length(v) == n || throw(ArgumentError("$fn: the vectors must have one length, an element a law; there are lengths $n and $(length(v))"))
+        firstindex(v) == 1 || throw(ArgumentError("$fn: the vectors must be indexed from 1"))
+    end
+    any(v -> v isa AbstractVector, a) || throw(ArgumentError("$fn: at least one argument must be a vector, an element a law"))
+    n
+end
+"""
+    dist_cdf_each(D, x, c = 0; c0, start, gamma0, gls, vol) -> F
+    dist_quantile_each(D, p, c = 0; c0, start, gamma0, gls, vol) -> q
+
+`dist_cdf` and `dist_quantile` for many laws in one call, the laws spread over the threads (one thread a law): D, x (or p), c, c0,
+gamma0, gls and vol are each one value for all, or a vector of N, whose i-th elements make up the i-th law; the result is the
+vector of the N values.  So
+
+    dist_cdf_each(D, tau, 0.0; vol = paths)          # p-values of many series, each with its own variance path
+    dist_cdf_each(D, cv, -30.0:0.0)                  # the power curve of the test with critical value cv
+    dist_quantile_each(D, 0.05, 0.0; vol = paths)    # a critical value for each path
+
+An element of x may itself be a vector of arguments (the same for every law: Ref([-3.0, -2.0])), and its result is then one.  A c for
+each regime is an element that is a vector.  Equal laws are computed once.  Many new laws (more than $(NLAWS)) do not enter the
+cache.
+"""
+function dist_cdf_each(D, x, c = 0.0; c0 = 0.0, start::Symbol = :zero, gamma0 = 0.0, gls = nothing, vol = nothing, shortcuts::Bool = DFPar.SHORTCUTS[])
+    fn = "dist_cdf_each"; n = each_args(fn, D, x, c, c0, gamma0, gls, vol)
+    a(i) = (each1(D, i)::Determ, each1(c, i), Float64(each1(c0, i)), start, Float64(each1(gamma0, i)), each1(gls, i), each1(vol, i))
+    for i in 1:n; d = a(i); par_args(fn, d[2], d[3], start, d[5], d[7]); end
+    one1 = !(x isa Union{AbstractVector{<:AbstractVector},Base.RefValue{<:AbstractVector}})
+    out = one1 ? Vector{Float64}(undef, n) : Vector{Vector{Float64}}(undef, n)
+    over_laws([par_key(a(i)...) for i in 1:n]) do is, keep
+        xs = one1 ? Float64[each1(x, i) for i in is] : reduce(vcat, [Float64.(each1(x, i)) for i in is])
+        d = a(is[1]); k = shortcuts ? par_classic(d[1], d[2], d[3], d[4], d[6], d[7]) : nothing
+        v = k !== nothing ? DFPar.DFClassic.cdf(DFPar.DFClassic.law(k), xs, 1) : unit01(1, par_with(Q -> DFPar.pcdf(Q, xs, shortcuts), keep, d...)::Vector{Float64}); o = 0
+        for (k, i) in enumerate(is)
+            if out isa Vector{Float64}; out[i] = v[k]; else; m = length(each1(x, i)); out[i] = v[o+1:o+m]; o += m; end
+        end
+    end
+    out
+end
+"""
+    dist_quantile_each(D, p, c = 0; c0, start, gamma0, gls, vol) -> q
+
+The quantiles of many laws in one call, the laws spread over the threads; the arguments as for `dist_cdf_each`.
+"""
+function dist_quantile_each(D, p, c = 0.0; c0 = 0.0, start::Symbol = :zero, gamma0 = 0.0, gls = nothing, vol = nothing, shortcuts::Bool = DFPar.SHORTCUTS[])
+    fn = "dist_quantile_each"; n = each_args(fn, D, p, c, c0, gamma0, gls, vol)
+    a(i) = (each1(D, i)::Determ, each1(c, i), Float64(each1(c0, i)), start, Float64(each1(gamma0, i)), each1(gls, i), each1(vol, i))
+    for i in 1:n; d = a(i); par_args(fn, d[2], d[3], start, d[5], d[7]); 0 < each1(p, i) < 1 || throw(ArgumentError("$fn: p must lie in (0, 1)")); end
+    out = Vector{Float64}(undef, n)
+    over_laws([par_key(a(i)...) for i in 1:n]) do is, keep
+        d = a(is[1]); k = shortcuts ? par_classic(d[1], d[2], d[3], d[4], d[6], d[7]) : nothing; ps = Float64[each1(p, i) for i in is]
+        v = k !== nothing ? [DFPar.DFClassic.quantile(DFPar.DFClassic.law(k), x) for x in ps] :
+            par_with(Q -> shortcuts ? DFPar.pquantiles(Q, ps) : [DFPar.pquantile(Q, x; x0 = -1.5, tol = 1e-11) for x in ps], keep, d...)::Vector{Float64}
+        for (k, i) in enumerate(is); out[i] = v[k]; end
+    end
+    out
+end
+"""dist_quantile: the formula's quantiles of the p of a vector, and with verified = true F(x) - p by the old checked evaluation"""
+par_quantile(fn::String, D::Determ, p::Real, c; kw...) = par_quantiles(fn, D, [Float64(p)], c; kw...)[1]
+function par_quantiles(fn::String, D::Determ, p::AbstractVector, c; x0 = nothing, tol = nothing, c0::Real = 0.0, start::Symbol = :zero,
+                       gamma0::Real = 0.0, gls = nothing, vol = nothing, rho::Real = 1.0, verified::Bool = false, vtol::Real = 1e-9, shortcuts::Bool = DFPar.SHORTCUTS[], kw...)
     if rho != 1                                          # (the old function with the keywords given, its own defaults otherwise)
         okw = (; (x0 === nothing ? () : (; x0))..., (tol === nothing ? () : (; tol))..., (verified ? (; verified, vtol) : ())...)
-        return dist_quantile_old(D, p, c; c0, start, gamma0, gls, vol, rho, okw..., kw...)
+        return Float64[dist_quantile_old(D, pk, c; c0, start, gamma0, gls, vol, rho, okw..., kw...) for pk in p]
     end
+    short = shortcuts && !verified && (x0 === nothing || x0 == -1.5) && (tol === nothing || tol == 1e-11)      # (other settings: the method)
     x0 = x0 === nothing ? -1.5 : x0; tol = tol === nothing ? 1e-11 : tol
     par_check(fn, c, kw, verified)
     par_args(fn, c, c0, start, gamma0, vol)
-    0 < p < 1 || throw(ArgumentError("$fn: p must lie in (0, 1)"))
-    search_args(fn, "x0", x0, tol)
-    q = lock(LAWLOCK) do
-        Q = par_law(D, c, Float64(c0), start, Float64(gamma0), gls, vol)
-        DFPar.pquantile(Q, p; x0, tol)
-    end::Float64
-    (verified && !par_verify(fn, 1, [Float64(p)], D, [q], c, Float64(c0), start, Float64(gamma0), gls, vol, Float64(vtol), kw)) && return NaN
+    all(x -> 0 < x < 1, p) || throw(ArgumentError("$fn: p must lie in (0, 1)"))
+    search_args(fn, "x0", x0, tol); ps = Float64[x for x in p]; isempty(ps) && return ps
+    if short && (k = par_classic(D, c, c0, start, gls, vol)) !== nothing; L = DFPar.DFClassic.law(k); return [DFPar.DFClassic.quantile(L, x) for x in ps]; end
+    q = par_with(Q -> short ? DFPar.pquantiles(Q, ps; x0, tol) : [DFPar.pquantile(Q, x; x0, tol) for x in ps], true, D, c, Float64(c0), start, Float64(gamma0), gls, vol)::Vector{Float64}
+    if verified; for i in eachindex(q); par_verify(fn, 1, [ps[i]], D, [q[i]], c, Float64(c0), start, Float64(gamma0), gls, vol, Float64(vtol), kw) || (q[i] = NaN); end; end
     q
 end
+"""
+    DFLimit.shortcuts!(on::Bool) -> on
+
+Turns the two shortcuts on (the default) or off for every later call; a call may also say so itself, by the keyword shortcuts = false of `dist_cdf`,
+`dist_pdf`, `dist_quantile`, `dist_cdf_each`, `dist_quantile_each`, `ltratio_cdf`, `ltratio_pdf` and `ltratio_icdf`.  With shortcuts = false every
+value comes from the method, for every law: the table of the parabolic transform and one integral a value.  The shortcuts are
+
+ 1. the three laws without a parameter (no deterministic terms, an intercept, a linear trend; c = c0 = 0, a zero start, a constant variance) from fixed coefficients,
+    computed in extended precision (`DFClassic`): no table is built;
+ 2. for any other law, in a call with $(100) arguments or more on a stretch of two units of q, F and the density from polynomials fitted to the
+    method's own values, which they reproduce to 1e-12 (`QFit`); and $(40) quantiles or more of one law by Newton's method on them, the last step with the method.
+
+verified = true, and a quantile with x0 or tol other than the default, use the method.
+"""
+shortcuts!(on::Bool) = (DFPar.SHORTCUTS[] = on)
 """verified = true: the values v (which = 1 the distribution function, 2 the density) at xs a second time by the old
 checked evaluation: the classical engine with verified = true for a classical case without vol, the general engine's
 checked inversion (verified = true) otherwise.  Where the two differ by more than vtol (the density relative to

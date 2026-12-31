@@ -106,6 +106,13 @@ function vol_refine(D::Determ, lam::Vector{Float64})
     end
     Determ(br, C, D.name, D.loc, D.detrend)
 end
+"a hash of a vector or of a path for the caches (Base's takes some 15 ns a number, 0.05 ms for a path of 681 regimes)"
+function dkey(v::Vector{Float64}, h::UInt)
+    x = UInt64(h) ⊻ (length(v) % UInt64)
+    @inbounds for a in v; x = (x ⊻ reinterpret(UInt64, a)) * 0x9e3779b97f4a7c15; x ⊻= x >> 32; end
+    x % UInt
+end
+dkey(V::VolPath) = dkey(V.om, dkey(V.lam, UInt(0)))
 """the regime of V that contains r (lam[i] < r <= lam[i+1])"""
 vol_regime(V::VolPath, r::Real) = (i = 1; while i < nregimes(V) && r > V.lam[i+1]; i += 1; end; i)
 
@@ -202,7 +209,7 @@ transform's building blocks take the model: `vol_dval`, `vol_qf`, `vol_roots`, `
 """
 function vol_model(D::Determ, V::VolPath, cr::Vector{Float64}; start::Symbol = :zero, g0::Real = 0.0, gls = nothing, v0::Real = NaN)
     start in (:zero, :fixed, :stationary) || throw(ArgumentError("start must be :zero, :fixed or :stationary"))
-    key = hash((:volmodel, dkey(D), V.lam, V.om, cr, start, Float64(g0), gls === nothing ? NaN : Float64(gls), Float64(v0)))
+    key = hash((:volmodel, dkey(D), dkey(V), cr, start, Float64(g0), gls === nothing ? NaN : Float64(gls), Float64(v0)))
     hit = lock(CPLOCK) do; get(VOLCACHE, key, nothing); end
     hit === nothing || return hit::VolModel
     VM = blas1(() -> vol_model_(D, V, cr, start, Float64(g0), gls, Float64(v0)))

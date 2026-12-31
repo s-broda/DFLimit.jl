@@ -2,6 +2,35 @@
 
 ## 0.7.0 (unreleased)
 
+### The transform by blocks, and many arguments or many laws in one call (30 December 2026)
+
+- The parabolic transform is computed from blocks of merged regimes (`src/DFDet_tree.jl`, the model `DFDet.TreeModel`):
+  over a block the solution of the differential equation is expanded once, for all arguments of the transform, and
+  sixteen of them are evaluated together. The cost hardly depends on the number of regimes any more, so that the first
+  p-value at an estimated variance path (`variance_profile`) takes about as long as one at a constant variance, about a
+  millisecond in place of half a second for the Treasury bill rate of the lead paper's illustration. A law with one
+  regime or a few takes the same route, with every start, GLS detrending and the statistic that detrends first. The model
+  of before remains above the unit root and for trend functions of degree eight or more.
+- The table of the transform is filled for sixteen arguments at a time (`src/DFPar_batch.jl`), and the integral of one
+  value from the table takes less than half the time. No value changes by more than about 1e-13, except with a fixed
+  start, where the two routes differ by up to 3e-11, as much as either differs from a computation with tighter
+  settings.
+- A fixed start far out, |c| |gamma0| above 100 (with regimes gamma0 in units of the first regime's standard deviation), keeps the
+  route of before with its guard.
+- A value does not depend on the calls made before it, on the other arguments of the call or on the number of threads: a law's table
+  is filled the same way whatever is asked first (`test/extensions/bits.jl`).
+- A quantile could stop up to `tol` times max(1, |q|) from the root where the last step of the search fell just outside its bracket.
+- New functions `dist_cdf_each` and `dist_quantile_each`: many laws in one call, one value each (or a vector for each),
+  the laws spread over the threads: p-values of many series each with its own variance path, or a power curve over c.
+- Two shortcuts for the t-ratio, which leave the method aside or evaluate it less often: the three laws without a
+  parameter (no deterministic terms, an intercept, a linear trend; c = c0 = 0, a zero start, a constant variance) come
+  from fixed coefficients that were computed in extended precision (`src/DFClassic.jl`, `src/DFClassic_coefs.jl`; the
+  generator and the same numbers as plain text are in `dev/classical`), and a call with many arguments of one law takes
+  polynomials fitted to the method's own values where it asks for a hundred or more on a stretch of two units.
+  `DFLimit.shortcuts!(false)`, or the keyword `shortcuts = false` of `dist_cdf`, `dist_pdf`, `dist_quantile`,
+  `dist_cdf_each`, `dist_quantile_each`, `ltratio_cdf`, `ltratio_pdf` and `ltratio_icdf`, turns both off; every value
+  then comes from the method. `verified = true` always uses the method.
+
 ### GLS detrending with a stationary start (27 December 2026)
 
 - `gls = cbar` together with `start = :stationary` (c < 0): the limit of the DF-GLS t-ratio when the initial

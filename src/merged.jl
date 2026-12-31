@@ -730,14 +730,16 @@ end
 # the formula along parabolas (DFDet.par_dist, DFDet.par_quantile) for the design and start of the Spec, one rule for every
 # call it takes; a normal component (rho != 1) as before (ext_dist, ext_icdf, DFExact.ltratio_dist_old: the general engine)
 function par_spec_dist(fn::String, kind::Int, x, S::Spec, c; c0::Real = 0.0, verified::Bool = false, vtol::Real = 1e-9, kw...)
-    get(kw, :rho, 1.0) != 1 && return ext_dist(kind, x, S, c; c0, verified, kw...)
+    get(kw, :rho, 1.0) != 1 && return ext_dist(kind, x, S, c; c0, verified, noshort(kw)...)
     outshape(DFDet.par_dist(fn, kind == 2 ? 1 : 2, S.D, xvec(x), c; c0, start = S.start, gamma0 = S.g0, gls = S.gls, verified, vtol, kw...), x)
 end
 function par_spec_icdf(fn::String, p, S::Spec, c; tol::Real = 1e-11, c0::Real = 0.0, verified::Bool = false, vtol::Real = 1e-9, kw...)
-    get(kw, :rho, 1.0) != 1 && return ext_icdf(p, S, c; tol, c0, kw...)
-    q(pk) = DFDet.par_quantile(fn, S.D, Float64(pk), c; tol, c0, start = S.start, gamma0 = S.g0, gls = S.gls, verified, vtol, kw...)
-    p isa Number ? q(p) : map(q, p)
+    get(kw, :rho, 1.0) != 1 && return ext_icdf(p, S, c; tol, c0, noshort(kw)...)
+    q(v) = DFDet.par_quantiles(fn, S.D, v, c; tol, c0, start = S.start, gamma0 = S.g0, gls = S.gls, verified, vtol, kw...)
+    p isa Number ? q([Float64(p)])[1] : (v = collect(p); reshape(q(Float64.(vec(v))), size(v)))
 end
+"the keywords without `shortcuts` (a normal component has none)"
+noshort(kw) = pairs(Base.structdiff((; kw...), NamedTuple{(:shortcuts,)}))
 # (the classical engine's checks of a case string's arguments that keep their meaning: g0 with cases DK, DU, DT only)
 function par_case_args(cas::AbstractString, g0::Real)
     isfinite(g0) || throw(ArgumentError("g0 must be a finite real scalar"))
@@ -747,12 +749,12 @@ end
 """the case-string t-ratio functions (the hooks DFExact.PAR and PARQ): the case's Spec on the formula, rho != 1 the
 classical engine's functions as before"""
 function par_ltratio(kind::Int, x, cas::AbstractString, c::Real; g0::Real = 0.0, kw...)
-    get(kw, :rho, 1.0) != 1 && return DX.ltratio_dist_old(kind, x, cas, c; g0, kw...)
+    get(kw, :rho, 1.0) != 1 && return DX.ltratio_dist_old(kind, x, cas, c; g0, noshort(kw)...)
     par_case_args(cas, g0)
     par_spec_dist(kind == 2 ? "ltratio_cdf" : "ltratio_pdf", kind, x, case_spec(cas, g0), c; kw...)
 end
 function par_ltratio_icdf(p, cas::AbstractString, c::Real; g0::Real = 0.0, kw...)
-    get(kw, :rho, 1.0) != 1 && return DX.ltratio_icdf_old(p, cas, c; g0, kw...)
+    get(kw, :rho, 1.0) != 1 && return DX.ltratio_icdf_old(p, cas, c; g0, noshort(kw)...)
     par_case_args(cas, g0)
     par_spec_icdf("ltratio_icdf", p, case_spec(cas, g0), c; kw...)
 end

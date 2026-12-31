@@ -396,6 +396,53 @@ errp(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprin
         F = dist_cdf(A3, xs, 2.99; c0 = 2.99, start = :fixed, gamma0 = 2.0); f = dist_pdf(A3, xs, 2.99; c0 = 2.99, start = :fixed, gamma0 = 2.0)
         @test all(diff(F) .> 0) && all(f .> 0) && 0 < F[1] < 2e-3 && 0.05 < F[end] < 0.07
     end
+    @testset "a fixed start far out keeps the route with the guard, and the formula there" begin
+        # Far out the formula's rule in y ends too early (F off by 2e-7, 1.5e-6 and 1.1e-5 in the three laws below, by blocks and by
+        # single arguments alike).  Above FARCG the arguments are taken one at a time, their scatter trips the guard, and the
+        # inversion on paths returns the values.  REFERENCE: the integral over J(1) of the inverted transform of V in 400 bits,
+        # no code of the package (dev/fastprofile/fixedref.jl)
+        PD = DP.DFPar
+        for (c, x, r) in ((-60.0, [-34.3, -33.3, -32.3], [0.02677342037011264, 0.51628331345873472, 0.98087593796395487]),
+                          (-80.0, [-39.5, -38.5, -37.5], [0.021446321643389113, 0.47929186733769198, 0.97573591457374051]),
+                          (-100.0, [-44.05, -43.01, -42.0], [0.020371433455648488, 0.50361616145937053, 0.97996650774943216]))
+            F = @test_logs (:warn, r"values are taken from") match_mode = :any dist_cdf(trend(-1), x, c; start = :fixed, gamma0 = 6.0)
+            @test maximum(abs, F .- r) < 1e-10
+        end
+        kf = (; start = :fixed, gamma0 = 5.0)
+        @test !PD.parab2(trend(0), -19.9; kf...).far && PD.parab2(trend(0), -20.1; kf...).far && !PD.parab2(trend(0), -200.0).far
+        V = volpath([0.5], [1.0, 2.0]); w = V.om[1]          # (gamma0 in units of the first regime's standard deviation)
+        @test !PD.parab2(trend(0), -19.9; start = :fixed, gamma0 = 5w, vol = V).far && PD.parab2(trend(0), -20.1; start = :fixed, gamma0 = 5w, vol = V).far
+        # the longer rule in y and the finer grid in z (off by default): the formula itself is right far out
+        try
+            PD.STARTPHASE[] = true; PD.LONGY[] = true
+            Q = PD.parab2(trend(-1), -60.0; start = :fixed, gamma0 = 6.0)
+            @test Q.nh == 128 && maximum(abs, [PD.fcdf(Q, x) for x in (-34.3, -33.3, -32.3)] .- [0.02677342037011264, 0.51628331345873472, 0.98087593796395487]) < 1e-9
+        finally
+            PD.STARTPHASE[] = false; PD.LONGY[] = false
+        end
+        @test PD.parab2(trend(0), -400.0).nh == PD.NHALF
+    end
+    @testset "a quantile: a converged Newton step just outside the bracket" begin
+        # rounding can put the last step just outside the bracket; the search then bisected away from the root and stopped up
+        # to tol max(1, |x|) from it
+        PD = DP.DFPar
+        Q = PD.parab2(trend(0), 0.0)
+        for tol in (1e-9, 1e-7), p in 0.01:0.01:0.99
+            q = PD.pquantile(Q, p; tol)
+            @test abs(PD.pcdf(Q, q) - p) <= 0.05 * tol * max(1.0, abs(q)) * PD.ppdf(Q, q) + 1e-14
+        end
+    end
+    @testset "quantiles about the turning point, where the density is infinite" begin
+        # an iterate at x* = -2 sqrt(lam c0) itself (no terms: x* = -2 at c0 = 2, on the way from -1.5, and -1.5 itself at c0 = 1.125) has f = Inf and a step of 0, which is no convergence
+        PD = DP.DFPar; V3 = volpath([0.3, 0.7], [1.0, 2.0, 0.5]); ps = [1e-4; 0.005:0.005:0.995; 1 - 1e-4]
+        for (D, c0, c, vol) in ((trend(-1), 2.0, 0.0, nothing), (trend(-1), 1.125, 0.0, nothing), (trend(-1), 2.0, -5.0, nothing), (trend(-1), 0.5, 0.0, V3), (trend(0), 1.0, 0.0, nothing), (trend(1), 0.5, 0.0, nothing), (perron(:C, 0.3), 2.0, 0.0, nothing), (trend(0), 5.0, -5.0, nothing), (trend(0), 1.0, 0.0, V3))
+            kw = vol === nothing ? (; c0) : (; c0, vol); Q = PD.parab2(D, c; kw...); xt = -2 * sqrt(Q.lam * c0); Fx = PD.pcdf(Q, xt); FF(q) = PD.pcdf(Q, q)
+            pt = filter(p -> 1e-5 < p < 1 - 1e-5, [Fx; [Fx + s * 10.0^-k for s in (-1, 1) for k in 3:2:15]]); pp = [ps; pt]
+            ok(p, q; e = 1e-10) = FF(q - e * max(1, abs(q))) - 1e-12 <= p <= FF(q + e * max(1, abs(q))) + 1e-12
+            for x0 in (-1.5, xt - 0.5, xt + 0.5, xt, 2xt + 1.5); @test all(p -> ok(p, PD.pquantile(Q, p; x0)), x0 == -1.5 ? pp : [ps[1:20:end]; pt]); end
+            q = dist_quantile(D, pp, c; kw...); @test all(ok.(pp, q; e = 1e-9)); vol === nothing && @test all(ok.(pp, dist_quantile_each(fill(D, length(pp)), pp, c; kw...); e = 1e-9))
+        end
+    end
     @testset "the guard's checks at the nodes, and verified = true where the two evaluations differ" begin
         # The table's indicator measures the smoothness of Psi and was zero in the laws above while F was off by order
         # one.  With a fixed start each node now compares the exponent from its stored coefficients with the linear
@@ -427,10 +474,13 @@ errp(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprin
         finally
             PD.NCIRC[] = true; PD.CHKMAX[] = 1e-9; PD.PHIMAX[] = 1e-8; DP.par_clear!()
         end
-        F = @test_logs (:warn, r"differ by .* NaN is returned at the 1 argument") match_mode = :any dist_cdf(A3, [-2.455, NaN], 2.99; kw..., verified = true, vtol = 1e-30)
-        @test all(isnan, F)
-        q = @test_logs (:warn, r"NaN is returned") match_mode = :any dist_quantile(A3, 0.0134, 2.99; kw..., verified = true, vtol = 1e-30)
-        @test isnan(q)
+        # (on some processor the two evaluations may agree to the last bit at an argument: there the value, elsewhere NaN)
+        xv = [collect(range(-2.6, -2.3; length = 20)); NaN]; Fv = dist_cdf(A3, xv, 2.99; kw...)
+        lg, F = Test.collect_test_logs(() -> dist_cdf(A3, xv, 2.99; kw..., verified = true, vtol = 1e-30))
+        @test all(i -> isnan(F[i]) || F[i] == Fv[i], eachindex(xv)) && any(isnan, F[1:20]) && isnan(F[21])
+        @test any(l -> l.level == Logging.Warn && occursin(Regex("differ by .* NaN is returned at the $(count(isnan, F[1:20])) argument"), string(l.message)), lg)
+        lg, q = Test.collect_test_logs(() -> dist_quantile(A3, 0.0134, 2.99; kw..., verified = true, vtol = 1e-30))
+        @test isnan(q) ? any(l -> occursin("NaN is returned", string(l.message)), lg) : q == dist_quantile(A3, 0.0134, 2.99; kw...)
         F = @test_logs min_level = Logging.Warn dist_cdf(A3, [-2.455, NaN], 2.99; kw..., verified = true)   # (agreeing: the formula's value)
         @test abs(F[1] - Fr) < 1e-10 && isnan(F[2])
     end
@@ -439,9 +489,10 @@ errp(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprin
         for (D, c, kw) in ((trend(0), -5.0, (;)), (trend(-1), 0.0, (; c0 = 2.0)), (trend(1), -10.0, (; start = :stationary)))
             DP.empty_caches!()
             Fv = dist_cdf(D, xs, c; kw...)
-            @test Fv == [dist_cdf(D, [x], c; kw...)[1] for x in xs]
+            # (to rounding, not to the last bit: a sum may be vectorized differently in the two calls on another processor)
+            @test maximum(abs, Fv .- [dist_cdf(D, [x], c; kw...)[1] for x in xs]) < 1e-14
             fv = dist_pdf(D, xs, c; kw...)
-            @test fv == [dist_pdf(D, [x], c; kw...)[1] for x in xs]
+            @test maximum(abs, fv .- [dist_pdf(D, [x], c; kw...)[1] for x in xs]) < 1e-12
         end
         @test Threads.nthreads() >= 1
     end

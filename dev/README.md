@@ -43,6 +43,17 @@ MATLAB `ltratio_test` of dflimit-matlab check against them.
 `abadir/` compares case DK at c = 0 with the formulas of Abadir (1995): `python3 abadir_series.py` (mpmath) writes
 `abadir_series.json`, then, from `dev/abadir/`, `julia -t auto --project=.. abadir_check.jl`.
 
+`classical/` has the fixed coefficients of the three laws without a parameter (no deterministic terms, an intercept, a
+linear trend; c = c0 = 0): `reference.jl` computes the transform and the distribution function in extended precision
+without any code of the package, `generate.jl` fits the polynomials and writes `src/DFClassic_coefs.jl`, the same numbers
+as plain text (`coefs.txt`) and the reference values of the tests (`test/ref/classical_*.txt`), about twenty minutes on
+four threads; `check.jl` compares the coefficients and the method with the reference and times both. The first two write
+the same files whenever they are run.
+
+`fastprofile/fixedref.jl` is a reference for a fixed start without deterministic terms, with c0 <= 0 and variance regimes:
+the integral over J(1) of the inverted transform of the denominator, 400 bits, no code of the package. The nine values in
+`test/parabola.jl` for a start far out come from it.
+
 The C engine of dflimit-matlab (`c/`) is a port of this engine; the reference values of its tests (`c/test/*_ref.txt`)
 and its tables (`c/tables.c`) are written from this package by the scripts `c/test/*_ref.jl` and `c/gen_tables.jl`
 there.

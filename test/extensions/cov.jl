@@ -114,7 +114,7 @@ Phi(x) = DD.normcdf_(x)
         F1 = dist_cdf(D, [-2.0], -10.0; rho, c0)[1]
         @test dist_cdf(D, [-2.0], -10.0; rho, c0)[1] == F1
         g = collect(range(-5.0, 2.0; length = 40))
-        @test dist_cdf(D, g, -10.0; rho, c0) == [dist_cdf(D, [x], -10.0; rho, c0)[1] for x in g]
+        @test maximum(abs, dist_cdf(D, g, -10.0; rho, c0) .- [dist_cdf(D, [x], -10.0; rho, c0)[1] for x in g]) < 1e-14
         q = dist_quantile(D, 0.05, -10.0; rho, c0)
         @test abs(dist_cdf(D, [q], -10.0; rho, c0)[1] - 0.05) < 1e-10
         @test abs(q - dist_quantile(D, 0.05, -10.0; rho, c0, method = :lines)) < 1e-8
