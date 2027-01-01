@@ -21,7 +21,7 @@ statistic and A = C - cbar^2 B_g (the construction of `prep_gls` with another nu
 function prep_pt(D::Determ, cbar::Float64)
     (cbar < 0 && isfinite(cbar)) || throw(ArgumentError("the point-optimal statistic needs cbar < 0 (a finite number)"))
     D.detrend == :weighted && return pt_weighted(D, cbar)[1]
-    K = nreg(D); np = npc(D); deg = size(D.C[1], 1) - 1; br = copy(D.br)
+    D = resolved(D); K = nreg(D); np = npc(D); deg = size(D.C[1], 1) - 1; br = copy(D.br)
     rows = [permutedims(dval(D, 0.0))]
     for dl in jumpsizes(D)[2]; push!(rows, permutedims(dl)); end
     Mr = reduce(vcat, rows)
@@ -42,10 +42,7 @@ function prep_pt(D::Determ, cbar::Float64)
         maximum(abs, s1; init = 0.0) > 1e-12 && (push!(jl, lam); push!(vs, s1))
     end
     nj = length(jl)
-    F = [hcat(Cd[j], Cd2[j]) for j in 1:np]; E = eigen(Symmetric(gram(F, br, D.loc)))
-    keep = E.values .> 1e-11 * maximum(E.values); U = E.vectors[:, keep]; lv = E.values[keep]; p = length(lv)
-    g = [F[j] * U * Diagonal(1 ./ sqrt.(lv)) for j in 1:np]
-    Phi = U * Diagonal(sqrt.(lv)); Phid = Phi[1:k, :]; Phi2 = Phi[k+1:2k, :]
+    g, (Phid, Phi2), p = spanbasis((Cd, Cd2), br, D.loc)
     N = 1 + nj + p; iz = (2 + nj):N
     H = zeros(k, N); H0 = zeros(k, N); H[:, 1] .= psi1; H0[:, 1] .= dot1
     for i in 1:nj; H[:, 1+i] .= -vs[i]; H0[:, 1+i] .= -vs[i]; end
@@ -54,7 +51,7 @@ function prep_pt(D::Determ, cbar::Float64)
     Bg = prep_gls(D, cbar).B; C = C .- cbar^2 .* Bg; C = (C .+ C') ./ 2
     Ae = eigen(Symmetric(C)); keepA = abs.(Ae.values) .> 1e-10 * maximum(abs, Ae.values)
     Dv = Ae.values[keepA]; L = Ae.vectors[:, keepA]
-    Prep(D, k, p, nj, N, size(F[1], 1) - 1, br, g, jl, C, Bg, L, Dv, length(Dv), count(>(0), Dv), count(<(0), Dv), Gd, zeros(N), offs, cbar)
+    Prep(D, k, p, nj, N, size(D.C[1], 1) - 1, br, g, jl, C, Bg, L, Dv, length(Dv), count(>(0), Dv), count(<(0), Dv), Gd, zeros(N), offs, cbar)
 end
 """
     pt_weighted(D, cbar) -> (P, Qx)
@@ -73,7 +70,7 @@ the zero start, and a zero denominator matrix.
 """
 function pt_weighted(D::Determ, cbar::Float64)
     span_has_constant(D; tol = 1e-9) || throw(ArgumentError(PT_WEIGHT_MSG * "; $(D.name) has no intercept"))
-    q = gls_parts(D, cbar); np = npc(D); N = q.N + 1; iz = (2 + q.nj):q.N
+    D = resolved(D); q = gls_parts(D, cbar); np = npc(D); N = q.N + 1; iz = (2 + q.nj):q.N
     Hx = [q.H q.hx]; H0 = copy(Hx)
     H0[:, 1] .+= cbar .* q.delta1; H0[:, iz] .-= cbar^2 .* q.Phid; H0[:, N] .+= cbar .* q.delta0
     Psi0 = gram(q.Cd1, D.br, D.loc)
@@ -332,7 +329,7 @@ derivatives, Sbar = J_0 - delta'' Xi_0^{-1} int delta' J_0, and the limit is {J_
 linear trend among the trend functions J_0(1) = 0 (a1 = 0), and the statistic is -1/(2 sqrt V).
 """
 function prep_lm(D::Determ)
-    K = nreg(D); np = npc(D); br = copy(D.br)
+    D = resolved(D); K = nreg(D); np = npc(D); br = copy(D.br)
     rows = [permutedims(dval(D, 0.0))]
     for dl in jumpsizes(D)[2]; push!(rows, permutedims(dl)); end
     Mr = reduce(vcat, rows); Z = nullspace(Mr; atol = 1e-10 * max(1.0, maximum(abs, Mr))); k = size(Z, 2)
@@ -346,10 +343,7 @@ function prep_lm(D::Determ)
         maximum(abs, s1; init = 0.0) > 1e-12 && (push!(jl, lam); push!(vs, s1))
     end
     nj = length(jl)
-    F = [hcat(Cd[j], Cd1[j], Cd2[j]) for j in 1:np]; E = eigen(Symmetric(gram(F, br, D.loc)))
-    keep = E.values .> 1e-11 * maximum(E.values); U = E.vectors[:, keep]; lv = E.values[keep]; p = length(lv)
-    g = [F[j] * U * Diagonal(1 ./ sqrt.(lv)) for j in 1:np]
-    Phi = U * Diagonal(sqrt.(lv)); Pd = Phi[1:k, :]; P1 = Phi[k+1:2k, :]; P2 = Phi[2k+1:3k, :]
+    g, (Pd, P1, P2), p = spanbasis((Cd, Cd1, Cd2), br, D.loc)
     N = 1 + nj + p; iz = (2 + nj):N
     H0 = zeros(k, N); H0[:, 1] .= ev(Cd1, np, 1.0)
     for i in 1:nj; H0[:, 1+i] .= -vs[i]; end
@@ -363,7 +357,7 @@ function prep_lm(D::Determ)
     A = zeros(N, N); A[1, 1] = 0.5                             # placeholder
     # (the last field :lm: V is not the norm of an orthogonal projection of J, and `tstar` takes the estimate of the edge
     # t_* from the quadratic form itself, `eigtop_q`)
-    P = Prep(D, k, p, nj, N, size(F[1], 1) - 1, br, g, jl, A, B, reshape([1.0; zeros(N - 1)], N, 1), [0.5], 1, 1, 0, Pd * Pd', zeros(N), offs, NaN, :lm)
+    P = Prep(D, k, p, nj, N, size(D.C[1], 1) - 1, br, g, jl, A, B, reshape([1.0; zeros(N - 1)], N, 1), [0.5], 1, 1, 0, Pd * Pd', zeros(N), offs, NaN, :lm)
     P, a1
 end
 """

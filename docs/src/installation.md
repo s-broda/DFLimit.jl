@@ -21,9 +21,12 @@ then `julia --project=docs docs/make.jl`, which writes the pages to `docs/build`
 
 ## Threads and the vector library
 
-The engine is multithreaded: start Julia with `julia -t auto` (or set the environment variable
-`JULIA_NUM_THREADS=auto`). It runs its loops on `DFLimit.DFExact.NWORKERS[]` tasks, by default the smaller of the
-number of threads and the number of cores; set it to change that.
+The engine is multithreaded and uses all the threads that Julia was started with: `julia -t auto` (or the environment variable
+`JULIA_NUM_THREADS=auto`). On a Mac `auto` counts the performance cores only, and it pays to ask for all cores, `julia -t 10`
+on an M4 with four performance and six efficiency cores: many laws in one call (`dist_cdf_each`), or 100,000 arguments of one law,
+then take about a quarter less time than on four threads; one value of one law takes the same on any number. The classical engine and the
+inversion on paths run their loops on `DFLimit.DFExact.NWORKERS[]` tasks, by default the smaller of the number of threads and
+the number of cores; set it to change that.
 
 The batched sums of the line integral take the exponentials of all their nodes at once from a vector library where one
 is at hand. On macOS that is Apple's Accelerate framework, part of the system, which the package uses without being

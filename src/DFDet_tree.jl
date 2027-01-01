@@ -15,10 +15,10 @@
 #     E = [M_2; R_2] [M_1 V_1] + [0 V_2; R_1 L_1 + L_2].                                                             (*)
 #
 # Every entry is an entire function of t with real Taylor coefficients (those of theta^2 = c^2 - 2 t omega^2 in cosh(theta x)
-# and sinh(theta x)/theta), of the size x^k/(2k)! with x = 2 |t| (int omega^2)(b - a), so that for x <= TREE_X = 16 sixteen
+# and sinh(theta x)/theta), of the size x^k/(2k)! with x = 2 |t| (int omega^2)(b - a), so that for x <= TREE_X = 32 nineteen
 # or so coefficients give it to rounding.  The coefficients of one regime are closed forms (`tree_leaf!`), those of a block
 # follow from (*) by multiplication of polynomials (`tree_merge!`) along a binary tree; no quadrature and no exponential.
-# A block carries the t up to which it may be used, x <= TREE_X and |c| (b - a) <= TREE_C; an evaluation takes the largest
+# A block carries the t up to which it may be used, x <= TREE_X and |c| (b - a) <= TREE_C (less above the unit root); an evaluation takes the largest
 # blocks that its t allows.  Blocks end at the jumps of the trend functions, whose J(a) are functionals.
 #
 # The evaluation (`tree_eval!`) is that of `step_parts!` with blocks for sub-steps: Psi backward and F forward, with
@@ -39,9 +39,12 @@
 two sweeps (false); the same values to rounding"""
 const STEP_TREE = Ref(true)
 """the largest 2 |t| (int omega^2) (length) and the largest |c| (length) of a block; the size of the first term left out of its
-Taylor series"""
-const TREE_X = Ref(16.0)
-const TREE_C = Ref(1.0)
+Taylor series.  Where a c is above zero the smaller limits TREE_XUP and TREE_CUP hold: there E[.] carries e^{c h} with a transform of the size
+e^{-c h}, and a longer block loses the digits between (a cubic trend, c = 3.6, gamma0 = 2.4: F off by 9e-10 at (32, 4))"""
+const TREE_X = Ref(32.0)
+const TREE_C = Ref(4.0)
+const TREE_XUP = Ref(16.0)
+const TREE_CUP = Ref(1.0)
 const TREE_DEL = Ref(1e-17)
 const TREE_W = 16                                    # the number of t taken together
 # every a b + c of an expression as muladd(a, b, c) (as MuladdMacro.jl; not within indices): one rounding instead of two, one
@@ -70,6 +73,7 @@ function fuse(x)
 end
 macro fused(x); esc(fuse(x)); end
 
+const UPTILT = Ref(true)                             # (false: the terminal value of `step_parts!` above the unit root too)
 const TREE_NTHR = 1500
 const TREE_DMAX = 40
 
@@ -80,6 +84,7 @@ mutable struct TreeModel <: TransformModel
     M::StepModel
     tcap::Float64                                    # the tree serves |t| <= tcap (rebuilt by `tree_grow!` when more is asked for)
     del::Float64
+    X::Float64; cm::Float64                          # the limits TREE_X and TREE_C, or TREE_XUP and TREE_CUP
     # the leaves (the regimes, cut where a regime is too long for one block): length, omega^2, c, piece, left end, jump date
     l::Vector{Float64}; om2::Vector{Float64}; c::Vector{Float64}; pc::Vector{Int}; r0::Vector{Float64}; jidx::Vector{Int}
     # the nodes: offset into E, degree, the largest |t|, (int omega^2)(length), the two parts (a leaf: minus its number, 0)
@@ -123,7 +128,7 @@ end
 "the rows of a coefficient matrix as stored: 2 + p, filled up to an even number (the products go by pairs of rows)"
 tree_ld(p::Int) = 2 * ((3 + p) >> 1)
 function tree_build(M::StepModel, tcap::Float64, del::Float64; reuse::Bool = false)
-    n0 = length(M.l); X = TREE_X[]; cm = TREE_C[]; p = M.P.p
+    n0 = length(M.l); up = any(>(0), M.c); X = up ? TREE_XUP[] : TREE_X[]; cm = up ? TREE_CUP[] : TREE_C[]; p = M.P.p
     n = 0
     @inbounds for i in 1:n0; n += tree_cut(M, i, tcap, X, cm); end
     l = Vector{Float64}(undef, n); om2 = Vector{Float64}(undef, n); c = Vector{Float64}(undef, n); r0 = Vector{Float64}(undef, n)
@@ -134,7 +139,7 @@ function tree_build(M::StepModel, tcap::Float64, del::Float64; reuse::Bool = fal
             k += 1; l[k] = h; om2[k] = M.om2[i]; c[k] = M.c[i]; pc[k] = M.pc[i]; r0[k] = M.r0[i] + (m - 1) * h; jidx[k] = m == 1 ? M.jidx[i] : 0
         end
     end
-    T = TreeModel(M, tcap, del, l, om2, c, pc, r0, jidx, Int[], Int[], Float64[], Float64[], Int[], Int[], Int[], Int[], Float64[])
+    T = TreeModel(M, tcap, del, X, cm, l, om2, c, pc, r0, jidx, Int[], Int[], Float64[], Float64[], Int[], Int[], Int[], Int[], Float64[])
     for v in (T.off, T.deg, T.tn, T.Vh, T.lft, T.rgt); sizehint!(v, 2n); end
     # the nodes first (degrees and places), then their coefficients, the subtrees below `jobs` on the threads
     i1 = 1; len = 0; jobs = Int[]; small = max(48, n >> 3); nt = n >= TREE_NTHR && !haskey(task_local_storage(), :dflimit_serial) ? Threads.nthreads() : 1       # (below it waking them costs as much)
@@ -166,7 +171,7 @@ function tree_node!(T::TreeModel, i1::Int, i2::Int, len::Int, jobs::Vector{Int},
         a, Va, ha, ca, len = tree_node!(T, i1, im_, len, jobs, sm); b, Vb, hb, cb, len = tree_node!(T, im_ + 1, i2, len, jobs, sm)
         V = Va + Vb; h = ha + hb; ch = ca + cb
     end
-    Vh = V * h; tn = ch > TREE_C[] * (1 + 1e-9) ? -1.0 : min(T.tcap, TREE_X[] * (1 + 1e-9) / (2 * Vh))      # (tn < 0: not to be used)
+    Vh = V * h; tn = ch > T.cm * (1 + 1e-9) ? -1.0 : min(T.tcap, T.X * (1 + 1e-9) / (2 * Vh))      # (tn < 0: not to be used)
     d = tn < 0 ? -1 : tree_deg(2 * tn * Vh, T.del); p = T.M.P.p
     push!(T.off, len); push!(T.deg, d); push!(T.tn, tn); push!(T.Vh, Vh); push!(T.lft, a); push!(T.rgt, b)
     nd = length(T.off); top && small < typemax(Int) && small > 0 && push!(jobs, nd)
@@ -346,7 +351,8 @@ mutable struct TreeWork
     # a fixed start: the mean of the functionals per unit of J(0) under the tilt, its Riccati value phi(0), and the results cf and N
     # (E exp(s U + t V) = D^{-1/2} exp{g0^2 (cf + s N(s)/P(s))} times e^{-lam s})
     mr::Matrix{Float64}; mi::Matrix{Float64}; f0::Vector{ComplexF64}; cf::Vector{ComplexF64}; Nc::Matrix{ComplexF64}
-    H0::Matrix{ComplexF64}; v1::Vector{ComplexF64}; v2::Vector{ComplexF64}; w1::Vector{ComplexF64}
+    H0::Matrix{ComplexF64}; v1::Vector{ComplexF64}; v2::Vector{ComplexF64}; w1::Vector{ComplexF64}; sb::Vector{ComplexF64}
+    G::Matrix{ComplexF64}; cd::Matrix{ComplexF64}; cn::Matrix{ComplexF64}; up::Bool      # `tree_deflate!`, `adjform!`; is a c above zero?
 end
 function MWork(T::TreeModel)
     M = T.M; w = TREE_W; p = M.P.p; N = M.N; r = M.r; nq = M.P.nj + 1; z2(a, b) = zeros(a, b); z3(a, b, c) = zeros(a, b, c)
@@ -356,7 +362,8 @@ function MWork(T::TreeModel)
              z3(w, N, N), z3(w, N, N), z3(w, N, r + 1), z3(w, N, r + 1), z3(w, N, r), z3(w, N, r), fill(true, N), zeros(w), zeros(w), zeros(w), zeros(w), zeros(w),
              zeros(ComplexF64, N, N), zeros(ComplexF64, N, N), zeros(ComplexF64, N, r + 1), zeros(ComplexF64, r, r), zeros(ComplexF64, r + 1, r + 1),
              zeros(ComplexF64, w), zeros(ComplexF64, r + 1, w),
-             z2(w, N), z2(w, N), zeros(ComplexF64, w), zeros(ComplexF64, w), zeros(ComplexF64, max(r, 1), w), zeros(ComplexF64, r, r), zeros(ComplexF64, r), zeros(ComplexF64, r), zeros(ComplexF64, r))
+             z2(w, N), z2(w, N), zeros(ComplexF64, w), zeros(ComplexF64, w), zeros(ComplexF64, max(r, 1), w), zeros(ComplexF64, r, r), zeros(ComplexF64, r), zeros(ComplexF64, r), zeros(ComplexF64, r), zeros(ComplexF64, N),
+             zeros(ComplexF64, r, 5), zeros(ComplexF64, r + 1, 1), zeros(ComplexF64, r + 1, 1), any(>(0), M.c))
 end
 "the largest blocks below node nd that serve |t| = tau, from left to right"
 function tree_select!(W::TreeWork, T::TreeModel, nd::Int, tau::Float64, jl::Int)
@@ -402,8 +409,10 @@ t = i W.tau[l], by the blocks of the tree T.
     end
     Mr = W.Mr; Mi = W.Mi; pr = W.pr; pi_ = W.pi; ls = W.ls
     cn = M.c[end]
-    @inbounds for l in 1:w                           # (the terminal value of `step_parts!`)
-        W.b1[l] = -(1 + 0.5im) * (cn + sqrt(complex(cn^2, -2 * tau[l])))
+    # the terminal value: that of `step_parts!`; above the unit root one that vanishes with t, like |t|/c (with the other one W grows like e^c where D_V
+    # is e^{-c} + |t| e^c/(2 c^2), so that det M_0 lost the digits of e^{2c}, 1e-7 at c = 10; with none the covariances grow like e^{2c})
+    @inbounds for l in 1:w
+        W.b1[l] = cn > 0 && UPTILT[] ? -(1 + 0.5im) * (2 * abs(tau[l]) / (cn + sqrt(cn^2 + 2 * abs(tau[l])))) : -(1 + 0.5im) * (cn + sqrt(complex(cn^2, -2 * tau[l])))
     end
     # backward: u(a) = M^{-1} u(b), M^{-1} = [M22 -M12; -M21 M11]
     er = W.er; ei = W.ei                             # (here: the vector at the right end, components in er, ei and wr, wi)
@@ -420,7 +429,7 @@ t = i W.tau[l], by the blocks of the tree T.
             br = m11 * c - n11 * e - m21 * a + n21 * b; bi = m11 * e + n11 * c - m21 * b - n21 * a
             er[l] = ar; ei[l] = ai; wr[l] = br; wi[l] = bi
         end
-        if k % 8 == 1                                # (a block grows the vector by e^4 or so: a new scale every eighth)
+        if k % 8 == 1                                # (a block grows the vector by e^8 at most: a new scale every eighth)
             for l in 1:w
                 sc = max(abs(er[l]) + abs(ei[l]), abs(wr[l]) + abs(wi[l])); as[l] += log(sc); si = 1 / sc
                 er[l] *= si; ei[l] *= si; wr[l] *= si; wi[l] *= si
@@ -576,11 +585,12 @@ squares: the functionals J(a) at the jumps and J(0)) are those of the unit matri
         end
         for j in 1:r, i in 1:N; oa = o2(i, j); e = Lx[i, j]; @simd ivdep for l in 1:w; Xr[oa+l] = e; Xi[oa+l] = 0; end; end
         nx = r
-        if M.start == :fixed                         # one more right-hand side, (t B - b_1/2 E_11) times the mean
+        if M.start == :fixed                         # one more right-hand side, (t B - b_1/2 E_11) times the mean (and t b/2, b = Mi.bq)
             nx = r + 1; mr = W.mr; mi = W.mi
             for i in 1:N
                 oa = o2(i, nx); @simd ivdep for l in 1:w; Xr[oa+l] = 0; Xi[oa+l] = 0; end
                 for k in 1:N; b = B[i, k]; b == 0 && continue; for l in 1:w; Xr[oa+l] -= b * tau[l] * mi[l, k]; Xi[oa+l] += b * tau[l] * mr[l, k]; end; end
+                bi = M.Mi.bq[i] / 2; bi == 0 || (for l in 1:w; Xi[oa+l] += bi * tau[l]; end)
                 i == 1 && (for l in 1:w; Xr[oa+l] -= 0.5 * (b1r[l] * mr[l, 1] - b1i[l] * mi[l, 1]); Xi[oa+l] -= 0.5 * (b1r[l] * mi[l, 1] + b1i[l] * mr[l, 1]); end)
             end
         end
@@ -667,7 +677,7 @@ function tree_close!(W::TreeWork, T::TreeModel, l::Int)
         end
         for j in 1:r, i in 1:N; X[i, j] = Lx[i, j]; end
         fix = M.start == :fixed; nx = fix ? r + 1 : r
-        if fix; for i in 1:N; acc = 0.0im; for k in 1:N; acc += B[i, k] * complex(W.mr[l, k], W.mi[l, k]); end; X[i, nx] = t * acc - (i == 1 ? b1 / 2 * complex(W.mr[l, 1], W.mi[l, 1]) : 0.0im); end; end
+        if fix; for i in 1:N; acc = 0.0im; for k in 1:N; acc += B[i, k] * complex(W.mr[l, k], W.mi[l, k]); end; X[i, nx] = t * (acc + M.Mi.bq[i] / 2) - (i == 1 ? b1 / 2 * complex(W.mr[l, 1], W.mi[l, 1]) : 0.0im); end; end
         # Gaussian elimination with partial pivoting, the determinant's logarithm and X = M_0^{-1} L
         ld = 0.0im; neg = false
         for k in 1:N
@@ -701,27 +711,104 @@ function tree_close!(W::TreeWork, T::TreeModel, l::Int)
     nothing
 end
 """the fixed start's part at lane l, from X = M_0^{-1} [L, (t B - b_1/2 E_11) m] (m the mean per unit of J(0)): cf = phi(0)/2 + m' X_{r+1}, and
-the coefficients of N(s) = w' Dv adj(I - s H') w, w = X_{1:r}' m + L' y, by v_k = H' v_{k-1} + C_k w, v_0 = w, N_k = (Dv w)' v_k"""
+the coefficients of N(s) = w' Dv adj(I - s H') w, w = X_{1:r}' m + L' y, by `adjform!`.  With the start in the
+denominator (GLS detrending, `model_gls_fixed`) V has J(0) b' (ell + J(0) y) + J(0)^2 cq more, b = Mi.bq: t b/2 in the right-hand side r + 1, and
+cf + t (cq + b' y + b' m/2 + (Sigma b)' X_{r+1}), w + t X_{1:r}' Sigma b"""
 function tree_start!(W::TreeWork, T::TreeModel, l::Int)
     M = T.M; N = M.N; r = M.r; X = W.X; y = M.Mi.yb; Lx = M.Lx; w = W.w1; v = W.v1; u = W.v2; H = W.H0
     @inbounds begin
         acc = 0.0im; for i in 1:N; acc += complex(W.mr[l, i], W.mi[l, i]) * X[i, r+1]; end
         W.cf[l] = W.f0[l] / 2 + acc
+        bq = M.Mi.bq; lin = M.Mi.cq != 0 || any(!iszero, bq); t = complex(0.0, W.tau[l]); sb = W.sb
+        if lin
+            acc = complex(M.Mi.cq)
+            for i in 1:N
+                sb[i] = 0; for k in 1:N; sb[i] += complex(W.Sr[l, i, k], W.Si[l, i, k]) * bq[k]; end
+                acc += bq[i] * (y[i] + complex(W.mr[l, i], W.mi[l, i]) / 2) + sb[i] * X[i, r+1]
+            end
+            W.cf[l] += t * acc
+        end
         for j in 1:r
             acc = 0.0im; for i in 1:N; acc += complex(W.mr[l, i], W.mi[l, i]) * X[i, j] + Lx[i, j] * y[i]; end
+            lin && (for i in 1:N; acc += t * sb[i] * X[i, j]; end)
             w[j] = acc; v[j] = acc
         end
-        for k in 0:r-1
-            if k > 0
-                c = W.C[k+1, l]
-                for j in 1:r; acc = c * w[j]; for i in 1:r; acc += H[i, j] * v[i]; end; u[j] = acc; end
-                copyto!(v, u)
-            end
-            acc = 0.0im; for j in 1:r; acc += M.Dv[j] * w[j] * v[j]; end
-            W.Nc[k+1, l] = acc
-        end
+        r > 1 && W.up && tree_deflate!(W, T, l) && return nothing
+        for j in 1:r; v[j] = M.Dv[j] * w[j]; end
+        copyto!(W.cd, 1, W.C, (l - 1) * size(W.C, 1) + 1, r + 1); adjform!(u, W, 0, r, v, 0, w)
+        for k in 1:r; W.Nc[k, l] = u[k]; end
     end
     nothing
+end
+"""q = the n coefficients of x' adj(I - s A) y, A' = H[i0+1:i0+n, i0+1:i0+n], x and y from their elements i1 + 1 and i2 + 1 on, with the coefficients of
+det(I - s A) in W.cd: from a second determinant,
+
+    det(I - s (A - kap y x')) = det(I - s A) + kap s x' adj(I - s A) y,
+
+kap such that the two matrices are of one size.  (The recursion v_k = A v_{k-1} + C_k y of before loses digits with every step: a fixed start with
+twelve trend functions or more had its density off by 1e-9 to 1e-6.)  q may be x"""
+function adjform!(q, W::TreeWork, i0::Int, n::Int, x, i1::Int, y, i2::Int = i1)
+    H = W.H0; B = W.HH; D = W.cn
+    @inbounds begin
+        a = 0.0; ax = 0.0; ay = 0.0
+        for j in 1:n, i in 1:n; a = max(a, abs2(H[i0+i, i0+j])); end
+        for i in 1:n; ax = max(ax, abs2(x[i1+i])); ay = max(ay, abs2(y[i2+i])); end
+        if n == 1 || ax == 0 || ay == 0 || a == 0
+            acc = 0.0im; for i in 1:n; acc += x[i1+i] * y[i2+i]; end
+            for k in 1:n; q[k] = k == 1 ? acc : 0.0im; end
+            return nothing
+        end
+        kap = sqrt(a / (ax * ay))
+        for j in 1:n; f = kap * y[i2+j]; for i in 1:n; B[i, j] = H[i0+i, i0+j] - f * x[i1+i]; end; end
+        charcoef!(D, 1, B, W.pc, n)
+        for k in 1:n; q[k] = (D[k+1, 1] - W.cd[k+1, 1]) / kap; end
+    end
+    nothing
+end
+"""N(s) = (Dv w)' adj(I - s A) w, A = H', and det(I - s A) where one eigenvalue mu of A is far above the others, as it is above the unit root, where it grows
+like e^{2c}: the recursion in `tree_start!` multiplies by A r - 1 times and keeps nothing of the leading coefficients, which the integrand needs at a large s
+(a level and a trend with a break, c = 9, gamma0 = 6: exp(g0^2 s N/P) overflowed).  The eigenvector z (largest component one) by iteration, and with
+S = [1 0; z_2 I]
+
+    S^{-1} A S = [mu b'; 0 A_2],   det(I - s A) = (1 - s mu) P_2(s),   N = x_1 y_1 P_2 + s x_1 b' v(s) + (1 - s mu) x_2' v(s),
+
+x = S' Dv w, y = S^{-1} w, v(s) = adj(I - s A_2) y_2 (`adjform!`).  false where the iteration does not settle: then no eigenvalue is far above the others
+and the recursion loses nothing"""
+function tree_deflate!(W::TreeWork, T::TreeModel, l::Int)
+    M = T.M; r = M.r; H = W.H0; w = W.w1; G = W.G; z = view(G, :, 1); y = view(G, :, 2); x = view(G, :, 3); v = view(G, :, 4); u = view(G, :, 5); mu = 0.0im; q = 1; ok = false
+    @inbounds begin
+        for i in 1:r; z[i] = 1; end
+        for it in 1:24
+            for i in 1:r; acc = 0.0im; for j in 1:r; acc += H[j, i] * z[j]; end; u[i] = acc; end
+            q = 1; for i in 2:r; abs2(u[i]) > abs2(u[q]) && (q = i); end
+            u[q] == 0 && return false
+            mu = u[q] / z[q]; iu = inv(u[q]); d = 0.0; for i in 1:r; a = u[i] * iu; d = max(d, abs(a - z[i])); z[i] = a; end
+            d <= 1e-15 && (ok = true; break)
+        end
+        ok || return false
+        for i in 1:r; y[i] = w[i]; x[i] = M.Dv[i] * w[i]; end
+        if q != 1                                    # (the largest component first)
+            for j in 1:r; H[1, j], H[q, j] = H[q, j], H[1, j]; end
+            for i in 1:r; H[i, 1], H[i, q] = H[i, q], H[i, 1]; end
+            z[1], z[q] = z[q], z[1]; y[1], y[q] = y[q], y[1]; x[1], x[q] = x[q], x[1]
+        end
+        acc = 0.0im; for j in 1:r; acc += H[j, 1] * z[j]; end; mu = acc      # (the eigenvalue from the settled vector)
+        for i in 2:r; x[1] += z[i] * x[i]; y[i] -= z[i] * y[1]; end
+        n = r - 1; B = W.HH; c = W.cd                # A_2' = H[2:r, 2:r] - b z_2', its transpose kept as H is; b' = the first row of A, H[2:r, 1]
+        for i in 1:n, j in 1:n; B[j, i] = H[j+1, i+1] - z[i+1] * H[j+1, 1]; end
+        for i in 1:n, j in 1:n; H[j+1, i+1] = B[j, i]; end
+        charcoef!(c, 1, B, W.pc, n)
+        for k in 0:r; W.C[k+1, l] = (k <= n ? c[k+1, 1] : 0.0im) - (k > 0 ? mu * c[k, 1] : 0.0im); end
+        for i in 1:n; u[i] = H[i+1, 1]; end; adjform!(v, W, 1, n, u, 0, y, 1)      # b' v(s), then x_2' v(s)
+        adjform!(u, W, 1, n, x, 1, y, 1)
+        pb = 0.0im; px = 0.0im                       # b' v_{k-1}, x_2' v_{k-1}
+        for k in 0:n
+            b = 0.0im; a = 0.0im
+            if k < n; b = G[k+1, 4]; a = G[k+1, 5]; end
+            W.Nc[k+1, l] = x[1] * y[1] * c[k+1, 1] + x[1] * pb + a - mu * px; pb = b; px = a
+        end
+    end
+    true
 end
 """the coefficients of det(I - s H) in s into column l of C: H to Hessenberg form by elimination with pivoting, then the
 recursion for its leading characteristic polynomials (H and Q are overwritten)"""

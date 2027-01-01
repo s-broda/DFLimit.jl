@@ -14,7 +14,7 @@
 #     u' = [c  omega^2; -2t  -c] u,
 #
 # with constant coefficients on every regime, so that a step of length x is the matrix cosh(theta x) I + sinh(theta x)/theta
-# [c omega^2; -2t -c], theta^2 = c^2 - 2 t omega^2 (the transfer matrix of the corollary without deterministic terms).
+# [c omega^2; -2t -c], theta^2 = c^2 - 2 t omega^2 (the transfer matrix of a regime, as in the paper's section on the joint moment generating function).
 # Let Psi be the first component of the solution from (1, b_1) at r = 1 (backward) and F that of the solution from
 # (v_0, 1) at r = 0 (forward).  Their Wronskian W = Psi(0) - v_0 chi_E(0) is constant, and the covariance kernel of the
 # reference law, the law of dJ = (c + omega^2 chi/psi) J dr + omega dW with J(0) ~ N(0, v_0 Psi(0)/W), is the Green's
@@ -50,7 +50,7 @@
     STEP_MIN
 
 The number of regimes from which the regime calls (`dist_cdf`, `dist_pdf`, `dist_quantile`, `ltratio_*` with the keyword
-`vol`) take the transform by two sweeps (`StepModel`); below it they take `VolModel`.  A `Ref`: `STEP_MIN[] = typemax(Int)`
+`vol`) take the transform by two sweeps (`StepModel`) for the inversion on paths; below it they take `VolModel` (the formula along parabolas: the merged blocks in both cases, `DFPar.blockmodel`).  A `Ref`: `STEP_MIN[] = typemax(Int)`
 turns the route off, `STEP_MIN[] = 2` takes it for every path.
 
 The value is the smallest number of regimes at which a first value (the model, t_*, the outer contour, one distribution
@@ -98,8 +98,8 @@ inner_model(M::StepModel) = M.Mi
 dense_la(::StepModel) = true
 start_phi(::StepModel) = VOL_PHI
 
-function step_model_(D::Determ, V::VolPath, cr::Vector{Float64}, start::Symbol, gls)
-    Mi = model(prep_cached(D, gls), start, 0.0)
+function step_model_(D::Determ, V::VolPath, cr::Vector{Float64}, start::Symbol, gls, P0::Prep = prep_cached(D, gls))
+    Mi = model(P0, start, 0.0)
     P = Mi.P                                 # (`vol_model_`)
     bd = copy(V.lam)
     for x in P.br; any(b -> abs(b - x) < 1e-12, bd) || push!(bd, x); end
@@ -197,6 +197,8 @@ Wronskian (psi_E normalized to one at r = 1, so that D carries the further facto
 function step_parts!(W::StepWork, M::StepModel, t::ComplexF64; lit::Bool = false, hmax::Float64 = STEP_HMAX)
     P = M.P; p = P.p; iz0 = 1 + P.nj; z = W.z; w = W.w; nq = length(z); S = W.S; fill!(S, 0)
     empty!(W.cs); empty!(W.ws); empty!(W.hs); empty!(W.ths); empty!(W.pcs); empty!(W.rs); empty!(W.js)
+    # (c <= 0 in every regime here: the public functions refuse c > 0 under regimes, `vol_args`, and the merged blocks evaluate the models with c > 0
+    # themselves; the terms in e^{2c} that cancel for large c > 0, split off in the blocks, are therefore not split off here)
     n = length(M.l)
     @inbounds for i in 1:n
         th = sqrt(complex(M.c[i]^2 - 2t * M.om2[i])); ns = max(1, ceil(Int, abs(th) * M.l[i] / hmax)); h = M.l[i] / ns

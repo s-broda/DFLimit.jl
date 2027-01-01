@@ -63,7 +63,7 @@ end
 "the quantiles ps: from the fit by Newton's method, then one Newton step with the method's F"
 function pquantiles(Q::PQ2, ps::Vector{Float64}; x0::Real = -1.5, tol::Real = 1e-11)
     out = [NaN for _ in ps]; one(i) = (out[i] = pquantile(Q, ps[i]; x0, tol))
-    (length(ps) < QUANMIN[] || above(Q) || Q.far) && (foreach(one, eachindex(ps)); return out)
+    (length(ps) < QUANMIN[] || above(Q)) && (foreach(one, eachindex(ps)); return out)
     qa = pquantile(Q, minimum(ps); x0, tol); qb = pquantile(Q, maximum(ps); x0, tol)
     A = Q.fits[1]; A === nothing && (A = Q.fits[1] = QFit(Q)); B = Q.fits[2]; B === nothing && (B = Q.fits[2] = QFit(Q)); A = A::QFit; B = B::QFit
     ka = fitpanel(A, qa); kb = fitpanel(A, qb); (ka == 0 || kb == 0) && (foreach(one, eachindex(ps)); return out)

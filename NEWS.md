@@ -2,6 +2,46 @@
 
 ## 0.7.0 (unreleased)
 
+### Polynomial trends of order eight or more (1 January 2027)
+
+- `trend(p)` with p of eight or more returned the law of a smaller set of trend functions, without a warning, in 0.5.0 and 0.6.0: with
+  `trend(8)` the distribution function at c = 0, x = -4 was 0.577 and is 0.705. Every function that takes a design was affected, least squares and
+  GLS detrending alike, and so were other designs whose trend functions are nearly dependent as they are written: powers of r or of t in `fdesign` and
+  `design_from_matrix` from order eight, a trend of high order with breaks, exp(3r) next to exp(3.0000001r). (`ltrend(p)` was right.) The span of the trend
+  functions is now found from the singular values of their coefficients. `trend(p)` and `ltrend(p)` agree to 1e-11 or better up to p = 12; orders five to seven,
+  which were off by up to 1e-7, do too. From p = 14 `trend(p)` gives a warning that its powers do not resolve the span in double precision and names `ltrend`. Trend functions of very different size (1 and
+  1e6 r) lost the smaller one in the same way, and do not any more; a trend function that is zero, or a combination of the others, no longer raises an error.
+
+### Fixed starts far from zero (31 December 2026)
+
+- The t-ratio's distribution with a fixed start far from zero (`start = :fixed` with a large |c gamma0| or a large gamma0) was inaccurate in
+  0.6.0 and before, by up to about 1e-2 at and below the unit root and about 0.2 above it (c = c0 from 2, gamma0 from 10). It is corrected where the
+  formula's checks pass; where they fail the value is NaN, with a warning that names the check, as it was under regimes already. With a fixed start no value is taken
+  from the older engines any more.
+- The values above the unit root are checked on 1,925 random laws (c up to 10, gamma0 up to 60, seven designs) against finer grids: the largest error of a value
+  that is returned is 2e-9. On a second map with GLS detrending and a fixed start of ordinary size above the unit root, where errors were up to 1e-5, up to 4e-7 is left.
+- Where there is no value. Above the unit root, from a gamma0 on at which the integrals need exponentials beyond double precision, whatever c0: at c = 4 from about 13 for
+  no deterministic terms, an intercept and a trend, 14 to 23 for a trend with a break; at c = 3 from about 15 to 17 for no terms and an intercept;
+  at c = 2.5 from about 20 for no terms and 25 for an intercept, at c = 2 from 24 for no terms. Also above the unit root, by the older check, on part or all of the line, from gamma0 of about
+  80 on (no terms, c0 = 5, c = 0.25: 60), and for x below zero with c0 far above c in single laws from 9 (a trend, c = 1.6, c0 = 10.56; an intercept from 12). At and below it: with no terms from |c gamma0| of about 800, and for c above -5 from gamma0 of about 100, with c0 = c
+  close to the unit root from 30; with an intercept from |c gamma0| of about 800, for c0 = c at c = -3 from gamma0 = 150; with a trend from |c gamma0| of about 1,500. Under regimes gamma0
+  counts in units of the first regime's standard deviation. With GLS detrending single laws are refused (an intercept, c = -40, gamma0 = 1, c0 = -1, standard
+  deviations 3 and 1 with the break at 0.1). On 2,232 random laws with c0 not zero and gamma0 up to 6, three quarters of them with GLS detrending or regimes, none is.
+- A law that is refused is refused within about a second, the farthest in two (up to 7 before), and at once where the exponentials are the reason.
+- 1,000 arguments of a law whose oscillating part is negligible take a fraction of the time: 17 ms in place of 108 for an intercept, c = c0 = -10, gamma0 = 2.
+
+### The side on which the parabola turns, and laws above the unit root, faster (1 January 2027)
+
+- Where the parabola turns back (c0 > 0 with x < 0, c0 < 0 with x > 0), and above the unit root, the transform's integral is summed a panel of sixteen nodes
+  at a time (`src/DFPar_nodes.jl`): a first value on these sides takes about two thirds of the time. No value changes by more than about 1e-14, and some with a large fixed start, whose sums overflowed (no deterministic
+  terms, c = 0.5, gamma0 = 40), are no longer refused.
+- Laws of one regime above the unit root take the transform from the blocks of `src/DFDet_tree.jl` as those at and below it do: a first value at c = 2 takes 1 to 2 ms
+  in place of 4 to 8. With a fixed start and c above about 3.5 values change by up to 3e-10: the closed form of before lost
+  that much, the blocks agree with a computation in 32 digits to about 1e-12.
+- So do the last laws that did not: trend functions of degree eight or more, more than twelve of them, and GLS detrending with a fixed start that enters the
+  denominator. A first value with twelve to eighteen trend functions or `trend(9)` takes 4 to 8 ms in place of 50 to 70.
+- The blocks are longer at and below the unit root, which saves a tenth to a half of the grid's time. No value changes by more than about 1e-12.
+
 ### The transform by blocks, and many arguments or many laws in one call (30 December 2026)
 
 - The parabolic transform is computed from blocks of merged regimes (`src/DFDet_tree.jl`, the model `DFDet.TreeModel`):
@@ -10,13 +50,11 @@
   p-value at an estimated variance path (`variance_profile`) takes about as long as one at a constant variance, about a
   millisecond in place of half a second for the Treasury bill rate of the lead paper's illustration. A law with one
   regime or a few takes the same route, with every start, GLS detrending and the statistic that detrends first. The model
-  of before remains above the unit root and for trend functions of degree eight or more.
+  of before (`DFDet.DFPar.FIXTREE[] = false`) remains as a check.
 - The table of the transform is filled for sixteen arguments at a time (`src/DFPar_batch.jl`), and the integral of one
   value from the table takes less than half the time. No value changes by more than about 1e-13, except with a fixed
   start, where the two routes differ by up to 3e-11, as much as either differs from a computation with tighter
   settings.
-- A fixed start far out, |c| |gamma0| above 100 (with regimes gamma0 in units of the first regime's standard deviation), keeps the
-  route of before with its guard.
 - A value does not depend on the calls made before it, on the other arguments of the call or on the number of threads: a law's table
   is filled the same way whatever is asked first (`test/extensions/bits.jl`).
 - A quantile could stop up to `tol` times max(1, |q|) from the root where the last step of the search fell just outside its bracket.

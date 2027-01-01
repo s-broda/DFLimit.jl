@@ -35,7 +35,7 @@ function bdata(Q::PQ2, sg::Int, ::Val{R1}, ::Val{R}) where {R1,R}
     lf = [(k = NG * (s - 1); e = Q.fz[k+1] / (0.5 + 0.5 * GX[1]); e / 2 * sum(GW[i] / Q.fz[k+i] for i in 1:NG)) for s in 1:length(Q.fz)÷NG]
     BData{R1,R}(f(Q.E), g(Q.C), f(Q.fE), g(Q.fC), h(Q.N, length(Q.E)), h(Q.fN, length(Q.fE)), lp, lf, sg, Dict{Tuple{Int,Int},SplitData{R1,R}}(), ReentrantLock())
 end
-batchable(Q::PQ2) = PSIBATCH[] && !Q.far && Q.cpk == 0 && isempty(Q.pkok) && ((Q.c0 == 0 && Q.g02 == 0 && Q.gsub == 1) || BATCHGEN[])
+batchable(Q::PQ2) = PSIBATCH[] && Q.cpk == 0 && isempty(Q.pkok) && ((Q.c0 == 0 && Q.g02 == 0 && Q.gsub == 1) || BATCHGEN[])
 "(false: only the laws with c0 = 0 and a zero or normal start go by batches)"
 const BATCHGEN = Ref(true)
 
@@ -331,7 +331,7 @@ function psibatchg!(v::Vector{ComplexF64}, d::Vector{ComplexF64}, L::Vector{Floa
         for p in 2:np
             e = edges[p+1]; (e < 1 && e <= Q.zm && e <= FPF[] * Rf) || break
             Q.fslot[p] > 0 || continue
-            um, gm, _, _ = umap0(e / 2, a, om); lam * um * gm <= 8 || break
+            um, gm, _, _ = umap0(e / 2, a, om); Q.nul * um * gm <= 8 || break
             pf = p
         end
         pf == 0 && return false

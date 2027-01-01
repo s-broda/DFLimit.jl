@@ -90,6 +90,7 @@ end
 # ---------- the model: the design on the common partition of its own pieces and the regimes ----------
 """the design D with its pieces split at the points lam (the regressors themselves unchanged)"""
 function vol_refine(D::Determ, lam::Vector{Float64})
+    D = resolved(D)                                  # (before the cut: on one piece the basis of a polynomial trend costs no digits)
     br = copy(D.br)
     for x in lam
         any(b -> abs(b - x) < 1e-12, br) || push!(br, x)
@@ -677,7 +678,8 @@ values to rounding.  The variants: the one-step regression, GLS detrending (gls 
 first (`detrend_first`), each with a zero or a stationary start (that of the first regime).  A fixed start with more
 than one regime is taken with fixed = true, as the formula along parabolas calls it (`DFPar.parab2`), always as a
 `VolModel`; its inversion on the engine's paths is not dependable under regimes, and the other callers are refused
-(`VOL_FIXED_MSG`).
+(`VOL_FIXED_MSG`).  The formula along parabolas reads the regimes and the start from the model and computes the transform by the merged
+blocks (`DFPar.blockmodel`), never by the closed form of `VolModel`, which serves the inversion on paths (verified = true) and the seasonal statistics.
 """
 function vol_args(fn::String, D::Determ, c, start::Symbol, gamma0::Real, gls, vol, method::Symbol; dense::Bool = false, fixed::Bool = false)
     vol isa VolPath || throw(ArgumentError("$fn: vol must be a volatility path, volpath(breaks, omega)"))

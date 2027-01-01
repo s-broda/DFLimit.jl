@@ -145,7 +145,7 @@ mutable struct PQ2
     zm::Float64                                      # sqrt(tau_m): the end of the interpolated stretch
     fslot::Vector{Int}                               # panel p (upper edge e): its rule on [0, e] in the columns NG (k-1) + 1:NG k, k = fslot[p] (0: none)
     fz::Vector{Float64}; fE::Vector{ComplexF64}; fC::Matrix{ComplexF64}; fN::Matrix{ComplexF64}
-    neng::Int                                        # values handed to the engine
+    neng::Int                                        # values not taken: handed to the engine, or NaN (`handval`)
     mu0::Vector{ComplexF64}                          # the reciprocal roots at t = 0 (for the branch on the turning side)
     cmin::Float64                                    # the smallest c (of the regimes with a variance path) times max(1, g0^2), for the rule in y
                                                      # (a fixed start moves the mass out like a c that many times larger)
@@ -153,8 +153,9 @@ mutable struct PQ2
     pkok::Vector{Bool}                               # panel p: mu_1 found and dominant at its 16 nodes (empty: no peak, cpk = 0)
     chk::Float64; lphi::Float64                      # a fixed start: the nodes' checks (`expchk`): the exponent's error and
     fits::Vector{Any}                                # the fits of F and f in q (`QFit`, DFPar_fit.jl), or nothing
-    far::Bool                                        # a fixed start far out (`FARCG`): one argument at a time, no blocks
-    nh::Int                                          # the half periods of the rule in y (`nhstart`)
+    nh::Int; mlo::Float64; mt::Float64; nc::Int      # the half periods of the rule in y, how far out the mass of T lies (at least, at most), the half periods to where its factor dies out (`nhstart`)
+    gmax::Int; kfin::Int                             # the geometric panels of the finest octave, and the first edge above which they are more than gsub
+    nul::Float64                                     # lam and the scale of the start's factor in u (`parab2`): the phase about u = 0
 end                                                  # log of the transform's modulus, the largest (0 without a fixed start)
 
 const PKW = [1.0, 6.0]                              # split a panel when the peak's width < its width/PKW[1] and its distance < PKW[2] widths
@@ -311,34 +312,20 @@ the guards are within 1e-5 (dev/paper-parity/check_start.jl); beyond, with c0 !=
 side without a sign"""
 const GLS_FIXED_CG = 200.0
 const GLS_FIXED_CG0 = 50.0
-"""the model of the transform on the imaginary axis for the grid: the merged blocks (`TreeModel`) for many regimes and, with FIXTREE[], for a
-law of one regime (c <= 0) or a few, whose steps are then cut into pieces like any others; the present model otherwise (a fixed start,
-c > 0, trend functions of degree above 7 or more than 12 functions)"""
+"""the model of the transform on the imaginary axis for the grid: the merged blocks (`TreeModel`) for every law, one regime (cut into
+pieces like any other) or many, with every start and detrending; FIXTREE[] = false: the closed form of one regime (`Model`, or `VolModel`), a check"""
 function blockmodel(Mo, D::Determ, c, gls, tol::Float64)
     STEP_TREE[] || return Mo
     Mo isa StepModel && return tree_model(Mo, tol; reuse = true)
     FIXTREE[] || return Mo
-    P = inner_model(Mo).P
-    (P.p <= 12 && all(G -> size(G, 1) <= 8, P.g)) || return Mo
-    (Mo isa Model && !(c isa Real && c <= 0)) && return Mo
+    V, cr = Mo isa Model ? (VolPath([0.0, 1.0], [1.0]), [Float64(c)]) : (Mo.vol, Mo.cr)
     if Mo.start == :fixed
         Mi = model(prep_cached(D, gls), :fixed, Mo.g0)
-        (Mi.cq == 0 && all(iszero, Mi.bq) && size(Mi.A, 1) == P.N) || return Mo      # (GLS with the start in the denominator: `model_gls_fixed`)
-        V, cr = Mo isa Model ? (VolPath([0.0, 1.0], [1.0]), [Float64(c)]) : (Mo.vol, Mo.cr)
-        return tree_model(step_fixed(step_model_(D, V, cr, :zero, gls), Mi), tol; reuse = true)
+        return tree_model(step_fixed(step_model_(D, V, cr, :zero, gls, Mi.P), Mi), tol; reuse = true)
     end
-    if Mo isa Model
-        return tree_model(step_model_(D, VolPath([0.0, 1.0], [1.0]), [Float64(c)], Mo.start, gls), tol; reuse = true)
-    end
-    tree_model(step_model_(D, Mo.vol, Mo.cr, Mo.start, gls), tol; reuse = true)
+    tree_model(step_model_(D, V, cr, Mo.start, gls), tol; reuse = true)
 end
 const FIXTREE = Ref(true)
-"""a fixed start with max|c| |gamma0| (gamma0 in units of the first regime's standard deviation) above this keeps the route before the blocks
-(December 2026): one argument at a time, with its grid and its guard.  Out there the law of T is concentrated and the rule in y ends too early
-(`nhstart`; no terms, c = -80, gamma0 = 6: F off by 1.5e-6).  On that route the scatter of Psi, which the start's exponent amplifies, leaves the
-table unresolved, the guard trips and the inversion on paths returns the values, right to 1e-12 there; sixteen arguments on common nodes do not
-scatter, and the same error would pass without a warning."""
-const FARCG = Ref(100.0)
 """
     parab2(D, c = 0; c0 = 0, start = :zero, gamma0 = 0, gls = nothing, vol = nothing, tol = 1e-13, zg = 2.0) -> PQ2
 
@@ -353,8 +340,7 @@ function parab2(D, c = 0.0; c0::Real = 0.0, start::Symbol = :zero, gamma0::Real 
     VM === nothing && !(c isa Real) && (c = Float64(only(unique(c))))
     Mo = VM === nothing ? (NOCMAX[] || (c isa Real && c > CP2MAX[]) ? cmaxfree(D, c, start, gamma0, gls) : startmodel(D, c, start, gamma0, gls)) : VM
     # (by the merged blocks, DFDet_tree.jl: many regimes, and since December 2026 few and one too)
-    far = Mo.start == :fixed && maximum(abs, c) * abs(Mo.g0) / (VM === nothing ? 1.0 : VM.vol.om[1]) > FARCG[]
-    far || (Mo = blockmodel(Mo, D, c, gls, Float64(tol)))
+    Mo = blockmodel(Mo, D, c, gls, Float64(tol))
     cc = Mo isa TreeModel || VM !== nothing ? 0.0 : Float64(c)
     fixed = Mo.start == :fixed                       # (a `Model`, or a `VolModel` with regimes)
     g02 = fixed ? Mo.g0^2 : 0.0; lam = 0.5 + (fixed ? inner_model(Mo).kappa * g02 : 0.0)
@@ -374,31 +360,46 @@ function parab2(D, c = 0.0; c0::Real = 0.0, start::Symbol = :zero, gamma0::Real 
     end
     lvl = cg >= (VM === nothing ? 80 : 60) ? 2 : cg >= 25 || (fixed && VM !== nothing) ? 1 : 0
     given = gsub != 0; given || (gsub = !fixed ? 1 : (2, 4, 6)[lvl+1])   # (a fixed start: ratio sqrt 2 at least, see FINDINGS)
+    rgiven = ratio_up !== nothing
     ratio_up === nothing && (ratio_up = (1.5, 1.2, 1.1)[lvl+1])
     phmax === nothing && (phmax = (4.0, 2.0, 1.0)[lvl+1])
     # and from |c g0| = 25 the transforms at every node (no interpolation in z^2 near zero): the interpolant's relative
     # error is multiplied by the noncentral exponent g0^2 cf, of the order (c g0)^2 / 2 (F off by 5e-10 and the density by
     # 3e-6 near q = 0 for a linear trend, c = -25, g0 = 2.5; tables unresolved for an intercept, c = -60 to -70)
     interp === nothing && (interp = lvl == 0)
+    gv = fill(1, length(GVOCT))                      # (the panels that the octaves from 2^-6 up need for the start's phase)
+    fine = false; dbl = true
     if shifted
         # the start adds Vm = g0^2 Im cf'(0) to the mean of V, and the transform the factor exp(i z^2 Vm) about: the geometric
         # panels end at z = 1 (above it `grid2` counts that phase), the last of them with at most 6 radians of it
-        W = MWork(Mo); Vm = g02 * abs(imag(mgfparts(Mo, cc, complex(0.0, 1e-4), W)[4].cf)) / 1e-4
-        zg = min(zg, 1.0); gsub = clamp(ceil(Int, 2 * log(2) * Vm / 6), gsub, 40)
+        W = MWork(Mo); Vm = g02 * abs(imag(startcf(Mo, cc, 1e-4, W))) / 1e-4
+        zg = min(zg, 1.0); gv = [clamp(ceil(Int, 2 * log(2) * Vm * 4.0^(j + 1) / 6), 1, 40) for j in GVOCT]
+    elseif fixed && !given && STARTPHASE[]
+        K, Kup, crest, big = startphase(Mo, cc, g02, Float64(tol), Float64(maximum(abs, c)), VM === nothing && c > 0); fine = max(maximum(K), Kup) > STARTK[] || crest < CRESTFINE[]
+        dbl = crest >= CRESTMIN[]
+        # (where the crest counts, twice the resolution: the two exponents are large and nearly cancel)
+        res = crest < CRESTFINE[] ? STARTRES[] / 2 : STARTRES[]; fine && (gv = [clamp(ceil(Int, log(2) / 2 * sqrt(k / res)), 1, crest < CRESTFINE[] ? 10GVMAX[] : GVMAX[]) for k in K])
+        # (above the unit root the peak at u_c lies in the octaves below as well, where the start's phase is small: 8 panels an octave everywhere)
+        fine && VM === nothing && c > 0 && (gsub = max(gsub, crest < CRESTFINE[] ? 2GSUBUP[] : GSUBUP[]))
     end
-    if fixed && !shifted && !given && STARTPHASE[]
-        gs = startpanels(Mo, cc, g02, Float64(tol)); gs > gsub && (interp = false; gsub = gs)
-    end
-    G = grid2(Mo, cc, fixed, g02, Float64(tol), Float64(zg), Float64(ratio_up), Float64(phmax), ntau, interp, gsub, shifted)
+    shifted && VM === nothing && c > 0 && !rgiven && (ratio_up = min(ratio_up, RATIOGLS[]))
+    (maximum(gv) > gsub || fine) && !shifted && (interp = false)
+    G = grid2(Mo, cc, fixed, g02, Float64(tol), Float64(zg), Float64(ratio_up), Float64(phmax), ntau, interp, gsub, shifted, gv, fine)
     t2 = time_ns()
     kw = (; c0, start, gamma0, gls, vol)
     pk = peakroots(G.C, G.z, G.r, VM === nothing && c > 0)
+    nhc = shifted && c0 != 0 && LONGY[] ? nhgls(Mo, cc, abs(Mo.g0), Float64(c0), G.vm) : fixed && LONGY[] ? nhstart(Float64.(c), abs(Mo.g0) / (VM === nothing ? 1.0 : VM.vol.om[1]), Float64(c0), G.vm) : (NHALF, 0.0, 0.0, 0)
+    fixed && LONGY[] && maximum(c) > 0 && (nhc = nhup(nhc, G, g02, Float64(c0), shifted))
     PQ2(G.edges, G.kone, G.z, G.E, G.LE, G.C, G.N, G.r, g02, lam, Float64(c0), G.Rt, G.mumax, G.taum, G.nint, G.ndirect,
         Any[nothing, nothing], nothing, D, c, vol === nothing ? Base.structdiff(kw, (; vol = 0)) : kw, [(t2 - t0) / 1e9, 0.0],
         gsub == 1 ? XW : gsub == 2 ? XW2 : extweights(gsub, DEXT), gsub, VM === nothing ? max(Float64(c), 0.0) : 0.0,
-        sqrt(G.taum), G.fslot, G.fz, G.fE, G.fC, G.fN, 0, G.mu0, Float64(minimum(c)) * max(1.0, g02), pk..., G.chk, G.lphi, Any[nothing, nothing], far, fixed && LONGY[] ? nhstart(Float64.(c), abs(Mo.g0) / (VM === nothing ? 1.0 : VM.vol.om[1])) : NHALF)
+        fixed && G.taum == 0 && FIXRULE[] ? 1.0 : sqrt(G.taum), G.fslot, G.fz, G.fE, G.fC, G.fN, 0, G.mu0, Float64(minimum(c)) * max(1.0, g02), pk..., dbl ? G.chk : Inf, G.lphi, Any[nothing, nothing], nhc...,
+        max(gsub, G.gmax), G.kfin, lam + (g02 == 0 || G.r == 0 ? 0.0 : g02 * abs(G.N[1, 1])))
 end
 
+"the start's part cf of the exponent at t = i tau (`FixT`, `tree_start!`)"
+startcf(Mo, cc, tau::Float64, W) = mgfparts(Mo, cc, complex(0.0, tau), W)[4].cf
+startcf(Mo::TreeModel, cc, tau::Float64, W) = (mgfparts(Mo, cc, complex(0.0, tau), W); W.cf[1])
 """the data at the nodes zs[js] from the engine, into lD, Cz, Nz, cfz (threaded); the nodes' checks (`expchk`) raise
 ck[1] (the exponent) and ck[2] (log of the modulus), a NaN staying"""
 function direct!(lD, Cz, Nz, cfz, zs, js, Mo, cc, r, fixed, Ws, Bfs, ck::Vector{Float64})
@@ -483,6 +484,19 @@ function tauinterp!(lD, Cz, Nz, cfz, zs, js, tn, bw, Lv, Cv, Nv, cfv, r)
     end
     nothing
 end
+const GVOCT = -6:2                                   # the octaves [2^j, 2^(j+1)] whose panels a fixed start may ask to be finer
+"the panels of the octave [2^j, 2^(j+1)]"
+gvat(gv::Vector{Int}, j::Int) = (i = min(j, GVOCT[end]) - GVOCT[end] + length(gv); i < 1 ? 1 : gv[i])      # (the last is that of GVOCT[end])
+"""the edges of the geometric part, 0 and 2^-KG to zgp, gsub an octave or gv where that is more; and the first edge above which it is more"""
+function geoedges(zgp::Float64, gsub::Int, gv::Vector{Int})
+    top = round(Int, log2(zgp)); all(j -> gvat(gv, j) <= gsub, -KG:top-1) && return geoedges(zgp, gsub), typemax(Int)
+    e = [0.0, 2.0^-KG]; kfin = typemax(Int)
+    for j in -KG:top-1
+        m = max(gsub, gvat(gv, j)); m > gsub && kfin == typemax(Int) && (kfin = length(e))
+        for k in m-1:-1:0; push!(e, 2.0^(j + 1) * 2.0^(-k / m)); end
+    end
+    e, kfin
+end
 "the edges of the geometric part: 0 and 2^-KG to zgp, gsub an octave"
 geoedges(zgp::Float64, gsub::Int) = [0.0; [zgp * 2.0^(-k / gsub) for k in gsub*(KG + round(Int, log2(zgp))):-1:0]]
 "the Gauss nodes of the panels ps, or (head) of the intervals from 0 to their upper edges"
@@ -494,25 +508,72 @@ function panelnodes(edges::Vector{Float64}, ps, head::Bool)
     end
     z
 end
-# OFF, a switch of the checks and not an option of the package: with it on alone the table of a law far out becomes smooth and its guard no longer
-# trips, while the integral in y still ends too early (`LONGY`).  To be turned on with LONGY, once the map of the errors with both on (by |c gamma0|
-# and gamma0, against dev/fastprofile/fixedref.jl and the inversion on paths) is below 1e-9 wherever no guard trips, in all engines at once
-const STARTPHASE = Ref(false)
-const STARTRES = Ref(0.25)                           # the quadratic phase of the start (radians) left on half a panel of the grid
+# (false: a switch of the checks and not an option of the package: the grid without the start's phase, as before)
+const STARTPHASE = Ref(true)
+const STARTK = Ref(16.0)
+const GVMAX = Ref(40)                                 # (the largest number of panels an octave it may ask for)
+# (below this crest the start's rule is on whatever K is, with twice the resolution: no terms, c = c0 = 8.5, gamma0 = 7, crest -461, K = 9, had F off by 8e-3)
+const CRESTFINE = Ref(-200.0)
+const CRESTMIN = Ref(-650.0)                         # (above the unit root: log |E| at least, where the integrand is not negligible.  E is zero below e^-700 and exp(g0^2 s N/P) is
+                                                     # cut at e^700, so beyond this F was wrong without a sign, by up to 2e-3: no value there, and the warning)
+const STARTLOW = Ref(true)                            # (false: no octaves below 2^-6, as before)
+const GSUBUP = Ref(8)
+const FIXRULE = Ref(true)                            # (false: a fixed start without the interpolation has no rules on [0, e], as before)
+const FIXPH = Ref(3.0)                               # the start's phase on [0, e], at most
+const STARTRES = Ref(1 / 16)                           # the quadratic phase of the start (radians) left on half a panel of the grid
+"the largest over u, of either sign, of the log of |P(iu)^{-1/2} exp(g0^2 iu N(iu)/P(iu))| at the node k: a scan, and a golden section about its best"
+function upcrest(C::Matrix{ComplexF64}, N::Matrix{ComplexF64}, k::Int, r::Int, g02::Float64)
+    r == 0 && return 0.0
+    f(x, sg) = @inbounds begin
+        s = complex(0.0, sg * exp(x)); Pv = C[r+1, k]; for m in r:-1:1; Pv = muladd(Pv, s, C[m, k]); end
+        Nv = N[r, k]; for m in r-1:-1:1; Nv = muladd(Nv, s, N[m, k]); end
+        g02 * real(s * Nv / Pv) - log(abs(Pv)) / 2
+    end
+    b = 0.0
+    for sg in (-1, 1)
+        v, i = findmax(j -> f(j / 2, sg), -40:20); lo = (i - 42) / 2; hi = lo + 1.0; g = 0.6180339887498949       # (the index i of the range is the exponent (i - 41)/2)
+        x1 = hi - g * (hi - lo); x2 = lo + g * (hi - lo); f1 = f(x1, sg); f2 = f(x2, sg)
+        for _ in 1:20
+            if f1 > f2; hi = x2; x2 = x1; f2 = f1; x1 = hi - g * (hi - lo); f1 = f(x1, sg); else; lo = x1; x1 = x2; f1 = f2; x2 = lo + g * (hi - lo); f2 = f(x2, sg); end
+        end
+        b = max(b, v, f1, f2)
+    end
+    b
+end
 """the geometric panels an octave that a fixed start needs.  Its factor exp(g0^2 cf) turns by K radians a unit of log z^2, about z^2 g0^2 times
 the integral of the start's square; the panels' rule follows a linear phase, and leaves K (log 2/gsub)^2/4 of a quadratic one.  K is the
 largest where the integrand is not yet negligible.  (The levels by |c gamma0| above do not see it: the phase is large for a large
 gamma0 at a small |c| too; no terms, c = -2.7, gamma0 = 29 had F off by 5e-5 and an intercept, c = c0 = -6.7, gamma0 = 12 by 8e-8, until
-December 2026, without a warning.)"""
-function startpanels(Mo, cc::Float64, g02::Float64, tol::Float64)
-    Ws = [MWork(Mo)]; r = length(mgfparts(Mo, cc, complex(0.0, 1e-6), Ws[1])[3]); zs = [2.0^(k / 4) for k in -23:8]; n = length(zs)
+December 2026, without a warning.)  Second value: above these octaves, where the panels follow a linear phase in z, the part of K that is not linear,
+z^2 |phase''|/2, up to z = |c|, beyond which the phase is linear (no terms, c = -100, gamma0 = 6, whose K is 10 up to z = 8: F off by 1e-6 without it)."""
+function startphase(Mo, cc::Float64, g02::Float64, tol::Float64, cmax::Float64 = 0.0, up::Bool = false)
+    Ws = [MWork(Mo)]; r = length(mgfparts(Mo, cc, complex(0.0, 1e-6), Ws[1])[3]); ku = 4 * max(GVOCT[end] + 1, ceil(Int, log2(max(cmax, 1.0)))); zs = [2.0^(k / 4) for k in 4*GVOCT[1]:ku]; n = length(zs)
     lD = Vector{ComplexF64}(undef, n); C = Matrix{ComplexF64}(undef, r + 1, n); N = Matrix{ComplexF64}(undef, r, n); cf = Vector{ComplexF64}(undef, n)
     direct!(lD, C, N, cf, zs, 1:n, Mo, cc, r, true, Ws, [fixbuf(max(r, 1))], [0.0, 0.0])
-    K = 0.0
+    K = zeros(length(GVOCT)); Kup = 0.0; du = log(2) / 4; k1 = 0.0; crest = 0.0; big = 0.0
+    # (where the integrand is not yet negligible: the transform of V alone, and above the unit root the largest over u of the transform of U and V: far from zero
+    # U is about c V, and where V alone has fallen to 1e-60 the factor exp(g0^2 s N/P) brings it back)
+    live(k) = (v = -real(lD[k]) / 2 + g02 * real(cf[k]); a = v > log(tol); a || (up && STARTLOW[] && v + upcrest(C, N, k, r, g02) > log(tol) && (a = true; crest = min(crest, v)));
+               up && a && (big = max(big, g02 * abs(cf[k]))); a)
     for k in 2:n
-        -real(lD[k-1]) / 2 + g02 * real(cf[k-1]) > log(tol) && (K = max(K, g02 * abs(imag(cf[k]) - imag(cf[k-1])) * (2 / log(2))))
+        o = (k - 2) ÷ 4 + 1
+        if o > length(GVOCT)
+            a, b, d = imag(cf[k-2]), imag(cf[k-1]), imag(cf[k])
+            live(k - 1) && (Kup = max(Kup, g02 * abs((d - 2b + a) / du^2 - (d - a) / 2du) / 2))
+            continue
+        end
+        q = g02 * abs(imag(cf[k]) - imag(cf[k-1])) * (2 / log(2)); k <= 5 && (k1 = max(k1, q))
+        live(k - 1) && (K[o] = max(K[o], q))
     end
-    clamp(ceil(Int, log(2) / 2 * sqrt(K / STARTRES[])), 1, 40)
+    # (above the unit root V is of the order gamma0^2 e^{2c}/2c, and the whole integrand can lie below these octaves: octaves in front while the lowest turns
+    # by more than STARTK.  Until January 2027 the rule saw nothing there, and the whole law was left on the coarsest grid)
+    j = GVOCT[1]
+    while STARTLOW[] && k1 > STARTK[] && j > -KG + 1
+        j -= 1; zl = [2.0^(j + k / 4) for k in 0:4]; direct!(view(lD, 1:5), view(C, :, 1:5), view(N, :, 1:5), view(cf, 1:5), zl, 1:5, Mo, cc, r, true, Ws, [fixbuf(max(r, 1))], [0.0, 0.0])
+        q = [g02 * abs(imag(cf[k]) - imag(cf[k-1])) * (2 / log(2)) for k in 2:5]; k1 = maximum(q)
+        pushfirst!(K, maximum(k -> live(k) ? q[k] : 0.0, 1:4))
+    end
+    K, Kup, crest, big
 end
 "exp(-log D_V/2 + g0^2 cf), over z if asked (a loop of its own: the grid's arrays are reassigned where they are made)"
 gridlog(lD::Vector{ComplexF64}, cf::Vector{ComplexF64}, g02::Float64) = [-lD[k] / 2 + g02 * cf[k] for k in eachindex(lD)]
@@ -534,7 +595,7 @@ gridmax(lD::Vector{ComplexF64}, cf::Vector{ComplexF64}, g02::Float64) = maximum(
 
 "the grid in z and the data at its nodes (see `parab2`)"
 function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Float64, ratio_up::Float64, phmax::Float64,
-               ntau::Int, interp::Bool, gsub::Int, shifted::Bool = false)
+               ntau::Int, interp::Bool, gsub::Int, shifted::Bool, gv::Vector{Int}, fine::Bool)
     nt = Mo isa TreeModel ? 1 : nthr(); Ws = [MWork(Mo) for _ in 1:nt]
     tp = 1e-6; p1 = mgfparts(Mo, cc, complex(0.0, tp), Ws[1]); r = length(p1[3])
     EV = -imag(p1[2]) / (2tp)                       # log D_V = -2 t E V + ... (the probe well inside |t| << 1/E V)
@@ -548,7 +609,7 @@ function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Flo
     taum = interp ? min(Rt / 2, 64.0) : 0.0
     # the edges: geometric from 2^-KG to z_g = max(zg, a power of 2 above sqrt(tau_m)), then the panels above
     zgp = zg; while zgp < sqrt(taum); zgp *= 2; end
-    edges = geoedges(zgp, gsub)
+    edges, kfin = geoedges(zgp, gsub, gv)
     kone = findfirst(==(1.0), edges) - 1
     # the nodes of the geometric part
     zs = panelnodes(edges, 1:length(edges)-1, false); nG = length(zs)
@@ -576,10 +637,27 @@ function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Flo
         tauinterp!(flD, fC, fN, fcf, fz, 1:NG*nf, tn, bw, Lv, Cv, Nv, cfv, r)
         fE = gridexp(gridlog(flD, fcf, g02), fz)
     end
-    fslot = zeros(Int, length(edges) + 400)
-    for k in eachindex(fp); fslot[fp[k]] = k; end
     direct!(lD, Cz, Nz, cfz, zs, jd, Mo, cc, r, fixed, Ws, Bfs, ck)
     ndirect = length(jd)
+    vm = EV                                          # the mean of V, the start's part included (from the node nearest to 1e-3 sqrt(R_t))
+    if fixed
+        kv = argmin(k -> abs(zs[k] - 1e-3 * sqrt(Rt)), 1:nG); vm += g02 * abs(imag(cfz[kv])) / zs[kv]^2
+    end
+    if fixed && taum == 0 && FIXRULE[]
+        # a fixed start without the interpolation: the rules on [0, e] from transforms of their own, for the edges e < 1 up to which the start's phase
+        # g0^2 Im cf stays below FIXPH, one edge in half an octave.  (Without them every value of Psi sums the panels down to its extrapolation, one argument at a time.)
+        for p in 2:length(edges)-1
+            e = edges[p+1]; e < 1 && g02 * abs(imag(cfz[NG*p])) <= FIXPH[] || break
+            (isempty(fp) || e >= 1.4 * edges[fp[end]+1]) && push!(fp, p)
+        end
+        nf = length(fp); fz = panelnodes(edges, fp, true); ix = sortperm(fz); sz = fz[ix]
+        flD = Vector{ComplexF64}(undef, NG * nf); fC = Matrix{ComplexF64}(undef, r + 1, NG * nf); fN = Matrix{ComplexF64}(undef, r, NG * nf); fcf = Vector{ComplexF64}(undef, NG * nf)
+        direct!(flD, fC, fN, fcf, sz, 1:NG*nf, Mo, cc, r, fixed, Ws, Bfs, ck); unwrap!(flD, 0.0); ndirect += NG * nf
+        jx = invperm(ix); flD = flD[jx]; fC = fC[:, jx]; fN = fN[:, jx]; fcf = fcf[jx]
+        fE = gridexp(gridlog(flD, fcf, g02), fz)
+    end
+    fslot = zeros(Int, length(edges) + 400)
+    for k in eachindex(fp); fslot[fp[k]] = k; end
     prev = unwrap!(lD, 0.0)
     # the panels above z_g, one at a time: ratio <= ratio_up, the phase of D_V^{-1/2} below phmax a panel
     zz = zs; LL = lD; CF = cfz; Cl = Matrix{ComplexF64}[Cz]; Nl = Matrix{ComplexF64}[Nz]
@@ -593,8 +671,8 @@ function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Flo
         # concentrated near J(0)^2 int delta_0^2, and the phase g0^2 Im cf of the start's mean shift is the larger one)
         shifted && (rate += g02 * abs(imag(CF[n]) - imag(CF[n-1])) / (zz[n] - zz[n-1]))
         h = min(zlo * (ratio_up - 1), phmax / rate)
-        # (the start's quadratic phase, as in `startpanels`)
-        g02 != 0 && !shifted && STARTPHASE[] && (h = min(h, 2 * sqrt(STARTRES[] / (g02 * abs(imag(CF[n]) - imag(CF[n-1])) / (zz[n]^2 - zz[n-1]^2) + 1e-3))))
+        # (the start's quadratic phase, as in `startphase`)
+        fine && (h = min(h, 2 * sqrt(STARTRES[] / (g02 * abs(imag(CF[n]) - imag(CF[n-1])) / (zz[n]^2 - zz[n-1]^2) + 1e-3))))
         zhi = zlo + h
         for g in 1:NG; zn[g] = (zlo + zhi) / 2 + h / 2 * GX[g]; end
         direct!(lb, cb, nb, fb, zn, 1:NG, Mo, cc, r, fixed, Ws, Bfs, ck)
@@ -608,7 +686,7 @@ function grid2(Mo, cc::Float64, fixed::Bool, g02::Float64, tol::Float64, zg::Flo
     end
     CC = reduce(hcat, Cl); NN = reduce(hcat, Nl)
     LEv = gridlog(LL, CF, g02); E = gridexp(LEv, zz)
-    (; edges, kone, z = zz, E, LE = LEv, C = CC, N = NN, r, Rt, mumax, taum, nint, ndirect, fslot, fz, fE, fC, fN, mu0 = ComplexF64.(p1[3]), chk = ck[1], lphi = ck[2])
+    (; edges, kone, z = zz, E, LE = LEv, C = CC, N = NN, r, Rt, mumax, taum, nint, ndirect, fslot, fz, fE, fC, fN, mu0 = ComplexF64.(p1[3]), chk = ck[1], lphi = ck[2], vm, kfin, gmax = maximum(j -> gvat(gv, j), -KG:round(Int, log2(zgp))-1))
 end
 
 # ------------------------------------------------------------------ Psi and its derivative ------------------------
@@ -1281,7 +1359,7 @@ function psid_split(Q::PQ2, L::Float64, sg::Int, W::PWork)
         Rft = min(0.9 * sqrt(Q.Rt), sqrt(om) / Q.mumax)
         for p in 2:np
             e = edges[p+1]
-            (e < 1 && e <= FPF[] * Rft && e <= TFPZ[] * zm && Q.lam * e * e / ct <= TFPH[]) || break
+            (e < 1 && e <= FPF[] * Rft && e <= TFPZ[] * zm && Q.nul * e * e / ct <= TFPH[]) || break
             Q.fslot[p] > 0 && (pf = p)
         end
     end
@@ -1360,6 +1438,11 @@ const RAYTAU = 0.35                                  # the Laguerre rule on the 
 const RAYFALL = 0.2                                  # (`rayE`: the integrand's largest fall a unit of lam s for the Laguerre rule)
 const LAGMIN = 6.0                                   # the ray by Gauss-Laguerre where lam u_m >= LAGMIN, by Gauss-Legendre panels below
 const RAYLAGM = 4.0                                  # (a fixed start: Laguerre only where lam |P/P'|/(1 + |g0^2 s N/P|) >= RAYLAGM at its nodes x <= 40)
+const RAYLTOL = Ref(1e-7)                            # (a fixed start: the last two Laguerre coefficients, relative to the first value; the rule's error is about their square.  Inf: no check)
+# (`rayE`: a panel whose values are all below this is not halved: the changes from node to node of numbers near the end of the range of double precision, 1e-310, are
+# rounding, and the step shrank to millionths of 1/lam for a ray that is zero: 45 million panels, 34 s, no terms, c = c0 = 1.5, gamma0 = 30)
+const RAYMIN = 1e-290
+const RAYVAR = 10.0                                  # (a fixed start: the largest change of the log of the integrand over one of the ray's panels)
 const RAYHF = 4.0                                    # (a fixed start: the ray's panels at most RAYHF/lam wide)
 const RAYFIXP = Ref(true)                            # (false: the ray as before for a fixed start, a check)
 
@@ -1481,7 +1564,7 @@ function thetasumR(Q::PQ2, W::PWork, om::Float64, ct::Float64, sigma::Int, ta::F
         # otherwise be 0.3 wide); h <= 0.3
         cs = abs(cos(t0)); zz0 = zm * sin(t0)
         pz = clamp(searchsortedlast(edges, zz0), 1, np); wz = max(edges[pz+1] - edges[pz], dsc)
-        b1 = 8 * RESMAX[] / (lam * um); b2 = TZSTEP[] * (Q.gsub >= 6 ? 0.125 : Q.gsub >= 4 ? 0.5 : 1.0) * wz / zm   # (a fixed
+        b1 = 8 * RESMAX[] / (lam * um); b2 = TZSTEP[] * (Q.gmax >= 6 ? 0.125 : Q.gmax >= 4 ? 0.5 : 1.0) * wz / zm   # (a fixed
         # start carries a noncentral phase of order (c g0)^2/2 in the data: from |c g0| = 25 (gsub 4) one grid panel a step,
         # from 80 (gsub 6) a quarter; with two the turn left S off by 7e-6 at c g0 = 80, with a half by 6e-8)
         h = min(THMAX[], sqrt(b1 / (2 * max(cs, 1e-300))), cbrt(b1 / 2), b2 / (2 * max(cs, 1e-300)), sqrt(b2 / 2))
@@ -1567,7 +1650,7 @@ function thetasum2(Q::PQ2, W::PWork, om::Float64, ct::Float64, sigma::Int, thc::
     F = W.F; K = W.K; Uu = W.U; Vv = W.V; D2 = W.D2
     isg = sigma * im; h8 = NG ÷ 2
     dsc = 0.05 * min(sqrt(ct / Q.mumax), sqrt(Q.Rt))
-    fz = Q.gsub >= 6 ? 0.125 : Q.gsub >= 4 ? 0.5 : 1.0
+    fz = Q.gmax >= 6 ? 0.125 : Q.gmax >= 4 ? 0.5 : 1.0
     dp = thp > 0 ? abs(thp - pi / 2) : -1.0
     ed = W.ted; empty!(ed); push!(ed, 0.0); d0 = 0.0
     while d0 < dc - 1e-15
@@ -1677,6 +1760,11 @@ end
 const GLAG32 = let n = 32
     F = eigen(SymTridiagonal([2k - 1.0 for k in 1:n], [Float64(k) for k in 1:n-1])); (F.values, F.vectors[1, :] .^ 2)
 end
+"w_k L_m(x_k) for m = 30, 31, L_m the Laguerre polynomials: the last coefficients of an integrand from its values at the nodes"
+const GLAGT = let (x, w) = GLAG32
+    T = zeros(32, 2); for k in 1:32; a = 1.0; b = 1 - x[k]; for m in 1:30; a, b = b, ((2m + 1 - x[k]) * b - m * a) / (m + 1); end; T[k, 1] = w[k] * a; T[k, 2] = w[k] * b; end
+    T
+end
 """the ray: Et with E = e^{-i lam u_m} Et, Et = -i int_0^inf e^{-lam s} psi(u_m - i s) ds/(u_m - i s); sigma the sign of w on
 the ray (-sg), prevR the branch of P^{-1/2} at the turn.  Gauss-Laguerre (32 points) where lam u_m >= LAGMIN and no zero of P
 comes near (the ratio of `rayval` above RAYTAU); else panels of 16 Gauss-Legendre points from width min(u_m/4, 2/lam),
@@ -1684,7 +1772,7 @@ doubling but at most 3 |P/P'| (three times the distance of the nearest zero of P
 of its largest"""
 function rayE(Q::PQ2, W::PWork, om::Float64, ct::Float64, sigma::Int, prevR::ComplexF64)
     lam = Q.lam; um = ct / (2 * om); zm2 = ct * ct / (4 * om)
-    acc = 0.0im; R0 = prevR
+    acc = 0.0im; R0 = prevR; fixed = Q.g02 != 0; c1 = 0.0im; c2 = 0.0im
     if lam * um >= LAGMIN
         x, w = GLAG32; near = false; v1 = 0.0
         @inbounds for k in eachindex(x)
@@ -1698,21 +1786,29 @@ function rayE(Q::PQ2, W::PWork, om::Float64, ct::Float64, sigma::Int, prevR::Com
             # (the rule assumes the integrand smooth on the scale 1/lam: where it falls faster, by more than RAYFALL a unit of
             # lam s from the first node to the fourth, the panels instead; a fixed start far below the unit root)
             k == 4 && abs(v) < RAYFALL^(x[4] - x[1]) * v1 && (near = true; break)
+            fixed && (c1 += GLAGT[k, 1] * v; c2 += GLAGT[k, 2] * v)
             acc += w[k] * v
         end
-        near || return -im * acc / lam
+        # (a fixed start turns the integrand and makes it fall like e^{-b s^2}: the rule is taken where the integrand's last Laguerre coefficients say that
+        # it converged.  Until December 2026 S and A jumped where the tests above changed the rule, by up to 0.1 for no terms, c = -0.1, gamma0 = 45,
+        # c0 = 2; their sum was right, but no table of either)
+        near || max(abs(c1), abs(c2)) > RAYLTOL[] * v1 || return -im * acc / lam
         acc = 0.0im; prevR = R0
     end
     a = 0.0; h = min(um / 4, 2 / lam); gmax = 0.0; smax = 40 / lam
     hmax = RAYFIXP[] && Q.g02 != 0 ? RAYHF / lam : Inf     # (a fixed start: the integrand may fall faster than e^{-lam s})
     while a < smax
-        pan = 0.0im; pm = 0.0; out = false; dmin = Inf
+        pan = 0.0im; pm = 0.0; out = false; dmin = Inf; Ra = prevR; vo = 0.0im; so = 0.0; rate = 0.0
         @inbounds for g in 1:NG
             s = a + h / 2 * (1 + GX[g])
             v, prevR, out, _, dz = rayval(Q, W, s, um, zm2, om, sigma, prevR)
             out && break
             t = exp(-lam * s) * v
             pan = muladd(GW[g], t, pan); pm = max(pm, abs(t)); dmin = min(dmin, dz)
+            fixed && (g > 1 && t != 0 && vo != 0 && (rate = max(rate, abs(log(t / vo)) / (s - so))); vo = t; so = s)
+        end
+        if fixed && rate * h > RAYVAR && isfinite(rate) && RAYLTOL[] < Inf && pm > max(1e-17 * gmax, RAYMIN) && h > 1e-6 / lam
+            h = max(min(h / 2, 0.8 * RAYVAR / rate), h / 16); hmax = h; prevR = Ra; continue        # (the panel again, narrower)
         end
         acc += h / 2 * pan; gmax = max(gmax, pm)
         (out || pm < 1e-17 * gmax) && break
@@ -1739,7 +1835,7 @@ function psid_ray(Q::PQ2, L::Float64, sg::Int, W::PWork, split::Bool)
     if TFP[]
         for p in 2:np
             e = edges[p+1]
-            (e < 1 && e <= FPF[] * Rft && e <= TFPZ[] * zm && lam * e * e / ct <= TFPH[]) || break
+            (e < 1 && e <= FPF[] * Rft && e <= TFPZ[] * zm && Q.nul * e * e / ct <= TFPH[]) || break
             Q.fslot[p] > 0 && (pf = p)
         end
     end
@@ -1751,7 +1847,7 @@ function psid_ray(Q::PQ2, L::Float64, sg::Int, W::PWork, split::Bool)
     ext = false; pst = 1; gs = Q.gsub
     if TEXT[] && pf == 0 && Q.cpk == 0
         zs = ZSF[] * Rft
-        while pst + 2gs <= pc && edges[pst+2gs] <= zs && edges[pst+2gs] < 1 && edges[pst+2gs] <= 0.02 * zm &&
+        while pst + 2gs <= min(pc, Q.kfin) && edges[pst+2gs] <= zs && edges[pst+2gs] < 1 && edges[pst+2gs] <= 0.02 * zm &&
               lam * edges[pst+2gs]^2 / ct <= TFPH[]
             pst += gs                                # (and far inside |z| = z_m, the branch point of u(z) on all three stretches:
         end                                          # the fit of degree 7 from [e/2, e] is off by 2e-8 at e = z_m/8)
@@ -1852,7 +1948,9 @@ function raynear(Q::PQ2, L::Float64, sg::Int, W::PWork)
         # (a fixed start: exp(g0^2 s N/P) has an essential singularity at a zero of P, which revives the integrand far beyond
         # where |E z| e^{-lam s} is negligible (E carries the start's exp(g0^2 cf), at times e^-80) and as far as the
         # Laguerre rule reaches (x_32/lam = 110/lam): S and A of the split went to 1e151 and 1e233 there.  So the
-        # whole reach is scanned for a zero of P near the ray and for the integrand growing above its value at the turn)
+        # whole reach is scanned for a zero of P near the ray and for the integrand growing above its value at the turn and above
+        # one: only its size costs digits.  Against the turn alone, where it can be e^-65, the break lay so far down that what stays in
+        # one piece above it kept lam u* = 262 in the table: no terms, c = -10, gamma0 = 3, c0 = 10, right values refused)
         lv0 = 0.0
         for k in 0:180
             s = 120 / lam * k / 180
@@ -1860,11 +1958,12 @@ function raynear(Q::PQ2, L::Float64, sg::Int, W::PWork)
             E == 0 && return false
             sc = sg < 0 ? complex(s, um) : complex(s, -um)
             Pv = Cb[r+1, 1]; for m in r:-1:1; Pv = muladd(Pv, sc, Cb[m, 1]); end
-            abs(Pv) < BRK_TAU * max(1.0, abs(sc)^r * abs(Cb[r+1, 1])) && return true
             Nv = Nb[r, 1]; for m in r-1:-1:1; Nv = muladd(Nv, sc, Nb[m, 1]); end
-            lv = log(abs(E * z)) - log(abs(Pv)) / 2 + Q.g02 * real(sc * Nv / Pv) - lam * s
+            l0 = log(abs(E * z)) - log(abs(Pv)) / 2 - lam * s; fx = Q.g02 * sc * Nv / Pv; lv = l0 + real(fx)
+            # (a zero counts where the integrand, with the start's factor at its largest in any direction, is above 1e-17)
+            abs(Pv) < BRK_TAU * max(1.0, abs(sc)^r * abs(Cb[r+1, 1])) && l0 + abs(fx) > -39 && return true
             k == 0 && (lv0 = lv)
-            lv > lv0 + RAYGROW && return true
+            lv > max(lv0, 0.0) + RAYGROW[] && return true
         end
         return false
     end
@@ -1878,7 +1977,7 @@ function raynear(Q::PQ2, L::Float64, sg::Int, W::PWork)
     end
     false
 end
-const RAYGROW = 3.0
+const RAYGROW = Ref(3.0)
 const RAYFIX = Ref(true)                             # (false: the break of a fixed start as before)
 """the break L_b of the turning side's table: the ray split below, none above.  At most log(lam ct/THB), and BRK_DELTA below
 the first L, in steps of 0.1 upward from lam u* = 400, at which a zero of P comes near the ray; on the grid of the map"""
@@ -1958,7 +2057,7 @@ function psid(Q::PQ2, L::Float64, sg::Int, W::PWork)
         (e < 1 && e <= Q.zm && e <= FPF[] * Rf) || break
         Q.fslot[p] > 0 || continue
         um, gm, _, _ = umap0(e / 2, a, om)
-        Q.lam * um * gm / (e / 2) * e / 2 <= 8 || break
+        Q.nul * um * gm / (e / 2) * e / 2 <= 8 || break
         pf = p
     end
     ext = false; pstart = pf > 0 ? pf + 1 : 1
@@ -1974,7 +2073,7 @@ function psid(Q::PQ2, L::Float64, sg::Int, W::PWork)
             nu > Q.mumax && (zs = min(zs, ZSF[] * sqrt(om / nu^2 + a / nu)))
         end
         pstart = 1
-        while pstart + 2gs <= np && edges[pstart+2gs] <= zs && edges[pstart+2gs] < 1; pstart += gs; end
+        while pstart + 2gs <= min(np, Q.kfin) && edges[pstart+2gs] <= zs && edges[pstart+2gs] < 1; pstart += gs; end
         ext = pstart >= 2
     end
     eref = edges[pstart+gs]
@@ -2020,6 +2119,7 @@ function psid(Q::PQ2, L::Float64, sg::Int, W::PWork)
 end
 
 include("DFPar_batch.jl")
+include("DFPar_nodes.jl")
 
 # ------------------------------------------------------------------ the lazy table in L ---------------------------
 const LG0 = -45.0                                    # the table's range [LG0, LTOP]
@@ -2064,11 +2164,14 @@ mutable struct LTab
     turn::Bool                                       # the side on which the parabola turns: V, Dv hold S, S'; VA, DA, VB A, A', B
     VA::Vector{ComplexF64}; DA::Vector{ComplexF64}; VB::Vector{ComplexF64}   # (Psi = S + e^{-i lam u*} A, B = lam u* A)
     lb::Float64                                      # the break (`turnbreak`): A = 0 at and above, S and A jump there (Inf: none)
-    yr::Dict{Tuple{Int,Int},Any}                     # the rules in y of the turning side (`srule2`), by bucket of kappa and length
+    yr::Dict{Tuple{Int,Int,Int},Any}                     # the rules in y of the turning side (`srule2`), by bucket of kappa and length
     bd::Any                                          # the grid's data for the batches (`BData`), or nothing
+    ur::Vector{Float64}                              # what is left unresolved in each base interval (`unres`: the largest)
 end
+"the tail left in a leaf of the base interval b"
+unres!(T, b::Int, u::Float64) = (T.ur[b] = max(T.ur[b], u); T.unres = max(T.unres, u); nothing)
 LTab(sg, turn = false, lb = Inf) = LTab(sg, fill(false, NB), zeros(Int32, round(Int, (LTOP - LG0) / WB) * 2^DMAX), Float64[], Float64[], Int[], Int[], ComplexF64[], ComplexF64[], 0, 0.0,
-                turn && TURNOLD[] ? LTOP : LTOP0[], ComplexF64[], turn, ComplexF64[], ComplexF64[], ComplexF64[], lb, Dict{Tuple{Int,Int},Any}(), nothing)
+                turn && TURNOLD[] ? LTOP : LTOP0[], ComplexF64[], turn, ComplexF64[], ComplexF64[], ComplexF64[], lb, Dict{Tuple{Int,Int,Int},Any}(), nothing, zeros(NB))
 const LTOP0 = Ref(12.0)                                  # the first top of the table, above which Psi is fitted (see `fitasy!`)
 const NASY = 10                                      # terms of the asymptotic fit (`fitasy!`)
 const WF = WB / 2^DMAX
@@ -2077,9 +2180,49 @@ function tabof(Q::PQ2, sg::Int)
     i = sg > 0 ? 1 : 2
     if Q.tabs[i] === nothing
         turn = sg * Q.c0 > 0
-        Q.tabs[i] = LTab(sg, turn, turn && !TURNOLD[] ? turnbreak(Q, sg) : Inf)
+        D = NODEVEC[] && !TURNOLD[] && (turn || !batchable(Q)) ? ndata(Q) : nothing      # (the data for `npsid_ray` and `npsid`)
+        T = LTab(sg, turn, !turn || TURNOLD[] ? Inf : D === nothing ? turnbreak(Q, sg) : nturnbreak(Q, D, sg)); T.bd = D; Q.tabs[i] = turn && Q.g02 != 0 && !TURNOLD[] ? settle!(Q, T) : T
     end
     Q.tabs[i]::LTab
+end
+
+const BRKTOL = Ref(1e-9)                             # (`settle!`: what the leaf that ends at the break may leave unresolved; Inf: the break as `turnbreak` has it)
+const BRKFIRST = Ref(1e-5)                           # (`settle!`: where the base interval of the break leaves more than this, each step must leave less than a tenth of the last)
+const BRKLOW = 800.0                                 # (`settle!`: the break not below lam u* = BRKLOW)
+"""the break of a fixed start's turning side settled: exp(g0^2 s N/P) grows over many orders within a few steps of L where a zero of P nears the ray,
+so the scan of `turnbreak` can stop a little too high, and S and A (each, not their sum) are then no smooth functions of L just below the break.  The
+base interval that holds the break is built at once; while the leaf that ends at the break leaves more than BRKTOL, the break goes down to that leaf's
+lower end, and the table that leaves least in that interval is kept"""
+function settle!(Q::PQ2, T::LTab)
+    best = T; ub = last = Inf; Lmin = log(Q.lam * T.sg * Q.c0 / BRKLOW)
+    for _ in 1:8
+        LG0 < T.lb < LTOP || return best
+        b = searchsortedfirst(BASES, T.lb) - 1; buildbase!(Q, T, b); T.ur[b] < ub && (best = T; ub = T.ur[b])
+        T.ur[b] > BRKFIRST[] && T.ur[b] > last / 10 && return best       # (far from resolved and not gaining: the break is not what is wrong, and the law is refused)
+        last = T.ur[b]
+        l = T.map[round(Int, (T.lb - LG0) / WF)]; lo = T.lo[l]
+        (ub <= BRKTOL[] || lo < Lmin || leafleft(Q, T, lo, T.w[l]) <= BRKTOL[]) && return best
+        D = T.bd; T = LTab(T.sg, true, lo); T.bd = D
+    end
+    best
+end
+"what the leaf [lo, lo + w] of the turning side leaves unresolved at 33 points: the last three coefficients of S, A and B/10"
+function leafleft(Q::PQ2, T::LTab, lo::Float64, w::Float64)
+    W = T.bd isa NData ? NWork(T.bd) : PWork(Q.r); x = CC33[1]; v = Vector{ComplexF64}(undef, 33); d = similar(v); b = similar(v)
+    for k in 1:33; v[k], d[k] = leafval(Q, T, lo, w, x[k], W); b[k] = Q.lam * T.sg * Q.c0 * exp(-(lo + w * (x[k] + 1) / 2)) * d[k]; end
+    M = CC33[2]; max(tail3(rmul(M, v)), tail3(rmul(M, d)), tail3(rmul(M, b)) / 10)
+end
+"the coefficients of S, A and B on a leaf of the turning side at 65 points, from the values v and d at 33 of them"
+function leaf65(Q::PQ2, T::LTab, lo::Float64, w::Float64, v::Vector{ComplexF64}, d::Vector{ComplexF64}, Ws)
+    x, M = CC65; v65 = Vector{ComplexF64}(undef, 65); d65 = similar(v65); v65[1:2:65] = v; d65[1:2:65] = d; nt = length(Ws)
+    if nt == 1
+        for k in 2:2:64; v65[k], d65[k] = leafval(Q, T, lo, w, x[k], Ws[1]); end
+    else
+        Threads.@threads for ch in 1:nt
+            for k in 2ch:2nt:64; v65[k], d65[k] = leafval(Q, T, lo, w, x[k], Ws[ch]); end
+        end
+    end
+    rmul(M, v65), rmul(M, d65), rmul(M, [Q.lam * T.sg * Q.c0 * exp(-(lo + w * (x[k] + 1) / 2)) * d65[k] for k in 1:65])
 end
 
 const NOB = zeros(ComplexF64, 3)                     # (no B on the monotone side)
@@ -2128,7 +2271,7 @@ then stored base by base in the order of the serial fill, so that the table is t
 function buildbases!(Q::PQ2, T::LTab, bs::Vector{Int})
     isempty(bs) && return nothing
     batchable(Q) && !T.turn && return buildbatch!(Q, T, bs)
-    nt = nthr(); Ws = [PWork(Q.r) for _ in 1:nt]
+    nt = nthr(); Ws = T.bd isa NData ? [NWork(T.bd) for _ in 1:nt] : [PWork(Q.r) for _ in 1:nt]
     # (the turning side: v = S, d = A, and the tail of B = lam ct e^{-L} A as well)
     # (the new turning route: B, which only the density uses, to TTOLD like dPsi/dL; it is lam u* A, and where A is the
     # small remainder of cancelling oscillatory parts, 1e-13 at lam u* = 3000, its rounding is lifted above TTOL)
@@ -2180,6 +2323,9 @@ function buildbases!(Q::PQ2, T::LTab, bs::Vector{Int})
                 h = (nw ÷ 2) * WF
                 push!(next, (j, lo, h, dep + 1)); push!(next, (j, lo + h, w - h, dep + 1))
             else
+                # (the turning side: above the break Psi turns with lam u*, up to about 470 below L = -4, so by up to 90 over a leaf of
+                # the last depth, too much for 33 points; below it only a leaf that is nearly resolved gains by 65)
+                T.turn && LEAF65[] && !ok(cvs[i], cds[i], cbs[i]) && (lo >= T.lb || max(tail3(cvs[i]), tail3(cds[i]), tail3(cbs[i]) / 10) < NEAR65[]) && ((cvs[i], cds[i], cbs[i]) = leaf65(Q, T, lo, w, vs[i], ds[i], Ws); ns[i] = 65; nev += 32)
                 push!(acc[j], (lo, w, ns[i], cvs[i], cds[i], cbs[i]))
             end
         end
@@ -2188,8 +2334,8 @@ function buildbases!(Q::PQ2, T::LTab, bs::Vector{Int})
     T.nev += nev
     for (j, b) in enumerate(bs)
         for (lo, w, n, cv, cd, cb) in acc[j]
-            ok(cv, cd, cb) || (T.unres = max(T.unres, maximum(abs, cv[end-2:end]), maximum(abs, cd[end-2:end]), T.turn ? maximum(abs, cb[end-2:end]) : 0.0))
-            U = n == 9 ? UM9 : n == 17 ? UM17 : UM33
+            ok(cv, cd, cb) || unres!(T, b, max(maximum(abs, cv[end-2:end]), maximum(abs, cd[end-2:end]), T.turn ? maximum(abs, cb[end-2:end]) / 10 : 0.0))
+            U = n == 9 ? UM9 : n == 17 ? UM17 : n == 33 ? UM33 : UM65
             push!(T.off, length(T.V)); push!(T.mt, size(U, 1))
             if T.turn
                 append!(T.V, rmul(U, cv)); append!(T.Dv, rmul(U, chebder(cv) .* (2 / w)))
@@ -2214,6 +2360,7 @@ mutable struct BLeaf
 end
 BLeaf(j::Int, lo::Float64, w::Float64, dep::Int) = BLeaf(j, lo, w, dep, 0, Vector{ComplexF64}(undef, 65), Vector{ComplexF64}(undef, 65), ComplexF64[], ComplexF64[])
 tail3(c::Vector{ComplexF64}) = (n = length(c); max(abs(c[n]), abs(c[n-1]), abs(c[n-2])))
+const NEAR65 = Ref(1e-5)
 const LEAF65 = Ref(true)                             # (false: at most 33 points a leaf, as in the fill one argument at a time)
 """the fill of `buildbases!` by batches (`psivals!`): a leaf takes 9, 17, 33 and 65 points in turn (nested), and is halved where the last
 coefficients, squared by each doubling as those of an analytic function are, say that 65 will not do"""
@@ -2241,7 +2388,7 @@ function buildbatch!(Q::PQ2, T::LTab, bs::Vector{Int})
             elseif split
                 h = (nw ÷ 2) * WF; push!(next, BLeaf(f.j, f.lo, h, f.dep + 1)); push!(next, BLeaf(f.j, f.lo + h, f.w - h, f.dep + 1))
             else
-                T.unres = max(T.unres, a, b); push!(done, f)
+                unres!(T, bs[f.j], max(a, b)); push!(done, f)
             end
         end
         pend = next
@@ -2266,6 +2413,10 @@ function leafval(Q::PQ2, T::LTab, lo::Float64, w::Float64, x::Float64, W::PWork)
     L = lo + w * (x + 1) / 2
     (T.turn && !TURNOLD[]) || return psid(Q, L, T.sg, W)
     psid_ray(Q, L, T.sg, W, lo + w <= T.lb * (1 + 1e-14) + 1e-12)
+end
+function leafval(Q::PQ2, T::LTab, lo::Float64, w::Float64, x::Float64, W::NWork)
+    L = lo + w * (x + 1) / 2; D = T.bd::NData
+    T.turn ? npsid_ray(W, Q, D, L, T.sg, lo + w <= T.lb * (1 + 1e-14) + 1e-12) : npsid(W, Q, D, L, T.sg)
 end
 
 "the Chebyshev coefficients of the derivative (on [-1, 1])"
@@ -2464,6 +2615,9 @@ function ychirp(k::Int)
     end
     YN(ly, yc, ys, yw, yend, YT.neul, ye[1], ye)
 end
+"""S's tail in y by the DE rule (`ytail`)?  It takes S as smooth beyond the break's image; with c0 < 0 the start's factor is part of S and turns there until it dies out,
+so with more than a few half periods of it the rule with Euler, of the length that `nhstart` sets (no terms, c = -1, gamma0 = 50, c0 = -8: F off by 3e-2)"""
+sde(Q::PQ2) = Q.nc <= 8 || !YCHIRP[]
 """for m < 1 (|q| beyond |x*|) S's chirps, of frequency 1 - rho_e m < 1, outlast YT: half periods to y_d(m_lo) + 20 (m_lo =
 1/2, 1/4, 1/8; the last for every m < 1/4, where their amplitude is already small at y = 60)"""
 ylong(k::Int) = ynodes(ceil(Int, LUD / (2.0^-(k + 1) * pi)) + 20, 12, 20; osub = 8, ngf = 32, nfh = 20, ngyf = 40)
@@ -2655,6 +2809,7 @@ rule's end, 14.2, and 1e-14 at y = 40): the Euler tail and the DE tail, which as
 amplitude, were off by 1e-3 and 7e-2 in J_A (F off by up to 6e-4 and 3e-3, below 0 and not monotone), the table itself
 right to 1e-12"""
 const APAN = Ref(true)
+const ANEG = 1e-14                                   # (until January 2027 the test below was run there too, on rounding: 1,000 arguments of an intercept, c = c0 = -10, gamma0 = 2, took 8 times as long)
 const APANF = 4.0
 """A's part by panels (`apanels`)?  With a fixed start only (A of a zero or stationary start falls like a power of y,
 y^{-(2+r)}, and never dies out: as before), where its break's image lies well inside the rule and, with the table built
@@ -2664,10 +2819,11 @@ x*; the table's rounding, about 1e-14 there, sets the floor)"""
 function apanok(Q::PQ2, T::LTab, lqe::Float64, Y::YN, ybe::Float64, hi::Float64)
     (APAN[] && Q.g02 != 0 && Y.eps < ybe < 0.9 * Y.edges[end]) || return false
     ye = Y.edges[end]
-    ensure!(Q, T, lqe - 2 * log(APANF * ye) - 1e-9, hi)
+    ensure!(Q, T, lqe - 2 * log(ye) - 1e-9, hi)
     amax = 0.0
     for k in 1:16; amax = max(amax, abs(lookupA(T, lqe - 2 * log(ybe * (ye / ybe)^(k / 16)), false))); end
-    amax > 0 || return false
+    amax > ANEG || return false                      # (A negligible from its break on: any rule will do, and the one with Euler reads the table least)
+    ensure!(Q, T, lqe - 2 * log(APANF * ye) - 1e-9, hi)
     for k in 0:8; abs(lookupA(T, lqe - 2 * log(ye * (3 + k / 8)), false)) > 1e-12 * amax && return false; end
     true
 end
@@ -2722,7 +2878,7 @@ function yint(Q::PQ2, q::Float64, sg::Int, der::Bool, Yin::Union{YN,Nothing} = n
         yraw(T, lq, sg, der, false, Y)
     elseif mode == 1 && T.turn && !TURNOLD[] && YDE[]
         yz1 = apanok1(Q, T, lq, mu, Y, yb, hi)        # (near x*, A dies out: by panels in y as well, `apanok1`)
-        (yb < 0.9 * YS.edges[end] ? yheadtail(T, lq, sg, der, false, YS, yb) : yraw(T, lq, sg, der, false, YS, yb)) +
+        (sde(Q) && yb < 0.9 * YS.edges[end] ? yheadtail(T, lq, sg, der, false, YS, yb) : yraw(T, lq, sg, der, false, YS, yb)) +
             (yz1 > 0 ? apanels(T, lq, mu, der, yb, yz1) : yrawA_near2(T, lq, mu, der, Y))
     elseif mode == 1
         yraw(T, lq, sg, der, false, YS, yb) + yrawA_near(T, lq, mu, der, Y)
@@ -2737,7 +2893,7 @@ function yint(Q::PQ2, q::Float64, sg::Int, der::Bool, Yin::Union{YN,Nothing} = n
         apn = apanok(Q, T, lqe, Y, ybe, hi)              # (A dies out: by panels)
         ade = !apn && ybe < 0.9 * Y.edges[end] && !aosc(T, lqe, Y, ybe)
         ade || apn || ensure!(Q, T, lqe - Y.ylog[end] - 1e-9, hi)  # (the rule with Euler reads A further down in L)
-        (yb < 0.9 * YS.edges[end] ? yheadtail(T, lq, sg, der, false, YS, yb) : yraw(T, lq, sg, der, false, YS, yb)) +
+        (sde(Q) && yb < 0.9 * YS.edges[end] ? yheadtail(T, lq, sg, der, false, YS, yb) : yraw(T, lq, sg, der, false, YS, yb)) +
             (ade ? yheadtail(T, lqe, se, der, true, Y, ybe) : apn ? apanels(T, lqe, se, der, ybe, APANF * Y.edges[end]) :
              yraw(T, lqe, se, der, true, Y, ybe)) / sqrt(abs(mu))
     else
@@ -2758,17 +2914,17 @@ function yplan(Q::PQ2, q::Float64, sg::Int, Yin::Union{YN,Nothing})
             # cells of the table give A = 0), so the table is not built to LG0 as on the old route)
             Y = Yin === nothing ? ybase(k, max(Q.nh, nhfor(yb))) : Yin
             lo = max(LG0, min(lq - Y.ylog[end], lq + log(max(abs(mu), 1e-12)) - 2 * log(Y.edges[end]))) - 1e-9
-            return (T, lq, 1, Y, Y, mu, 0.0, lo, max(lq - 2 * log(Y.eps), LA1))
+            return (T, lq, 1, Y, Yin === nothing ? ychirp(Q, T, q, Y, -99) : Yin, mu, 0.0, lo, max(lq - 2 * log(Y.eps), LA1))
         end
         lqe = lq + log(abs(mu))
         Y = Yin === nothing ? ybase(k, max(Q.nh, nhfor(sqrt(abs(mu)) * yb))) : Yin
-        YS = Yin === nothing ? srule2(Q, T, k, kap, mu, max(Q.nh, nhfor(yb))) : Yin
+        YS = Yin === nothing ? ychirp(Q, T, q, srule2(Q, T, k, kap, mu, max(Q.nh, nhfor(yb))), floor(Int, log2(kap))) : Yin
         lo = min(lq - YS.ylog[end], lqe - Y.ylog[end]) - 1e-9
         if YDE[]                                     # (the head to Y_h, the DE tail's nodes to x = Y_h^2 + 124)
             ybe = sqrt(abs(mu)) * yb
             yhS = YS.edges[clamp(searchsortedfirst(YS.edges, max(yb, sqrt(pi))), 1, length(YS.edges))]
             yhA = Y.edges[clamp(searchsortedfirst(Y.edges, max(ybe, sqrt(pi))), 1, length(Y.edges))]
-            loS = yb < 0.9 * YS.edges[end] ? lq - log(yhS^2 + 130) : lq - YS.ylog[end]
+            loS = sde(Q) && yb < 0.9 * YS.edges[end] ? lq - log(yhS^2 + 130) : lq - YS.ylog[end]
             loA = ybe < 0.9 * Y.edges[end] ? lqe - log(yhA^2 + 130) : lqe - Y.ylog[end]
             lo = min(loS, loA) - 1e-9
         end
@@ -2782,7 +2938,7 @@ function yplan(Q::PQ2, q::Float64, sg::Int, Yin::Union{YN,Nothing})
         YS = Yin === nothing ? srule(4 * Q.lam * ct / q^2) : Yin
         return (T, lq, 2, Y, YS, mu, lqe, min(lq - YS.ylog[end], lqe - Y.ylog[end]) - 1e-9, max(max(lq, lqe) - 2 * log(Y.eps), LA1))
     end
-    Y = Yin === nothing ? yrule(Q) : Yin
+    Y = Yin === nothing ? ychirp(Q, T, q, yrule(Q), -100) : Yin
     (T, lq, 0, Y, Y, 0.0, 0.0, lq - Y.ylog[end] - 1e-9, lq - 2 * log(Y.eps))
 end
 
@@ -2933,18 +3089,66 @@ the break's image lies past the rule, where the chirp that S carries below it ha
 constant over the Euler part, and the rule integrates S = Psi as if there were no break)"""
 nhfor(yb::Float64) = (n = (yb / 0.95)^2 / pi + 21; n <= NHALF ? NHALF : n > NHMAX ? NHALF : 32 * ceil(Int, n / 32))
 const NHMAX = 512
-# OFF, as STARTPHASE and with it: what is missing is the map of the errors and the cost, and the same rule in the C and MATLAB engines
-const LONGY = Ref(false)
-"""the half periods of the rule in y with a fixed start at g (units of the first regime's standard deviation).  Where T is concentrated, about m
-with a spread sd << m, Psi(q^2/(4 y^2)) at q near m has a factor exp(-i y^2 (T/q)^2) that cancels the turning of the kernel, and the
-integrand dies out only like exp(-2 (sd y^2/m)^2): Euler's averages of a rule that ends before it see no alternating series.
-To 1e-13 at y^2 = 3.9 m/sd.  For a large g, m = |c| a^{1/2} g, a = int e^{2cr} dr, and sd^2 = (1 + e^{2c} + 2 e^{2c}/a)/4 (from 1 at c = 0 down to
-1/4); with g^2 + 1 for g^2 the mass of a zero start is covered too, whose 64 half periods are enough down to c = -500."""
-function nhstart(c, g::Float64)
-    n = maximum(c) do ci
-        a = abs(ci) < 1e-8 ? 1.0 : expm1(2ci) / (2ci); abs(ci) * sqrt(a * (1 + g * g)) / sqrt((1 + exp(2ci) + 2 * exp(2ci) / a) / 4)
+# (false: a switch of the checks and not an option of the package: every fixed start with NHALF half periods, as before)
+const LONGY = Ref(true)
+"""the half periods of the rule in y with a fixed start at g (units of the first regime's standard deviation), and how far out the mass of T lies.
+Where T is concentrated, about m with a spread sd << |m|, Psi(q^2/(4 y^2)) has a factor exp(-i y^2 (m/q)^2), which at q near m cancels the turning of
+the kernel, and the integrand dies out only like exp(-2 (sd (m/q)^2 y^2/m)^2): Euler's averages of a rule that ends before it see no alternating series.
+To 1e-13 at (m/q)^2 y^2 = 3.9 |m|/sd.  For a large g, T = z1 + (c - c0) sqrt(V) with sqrt(V) = a^{1/2} g + z2, a = int e^{2cr} dr, z1 and z2 normal, so with
+b = 2c and d = c - c0: m = d a^{1/2} g and sd^2 = 1 + 2 d (e^b/a - 1)/b + d^2 (1 + e^b - 2 e^b/a)/b^2; with g^2 + 1 for g^2 the mass of a zero start is
+covered too, whose 64 half periods are enough down to c = -500.  With trend functions T is less concentrated, and the length of no terms is enough.  The mass
+of T itself lies at |c - c0| vm^{1/2}, vm the mean of V, the start's part included (the phase is stationary at (c - c0)^2 V/(4 om))."""
+function nhstart(c, g::Float64, c0::Float64, vm::Float64)
+    n = 0.0
+    for ci in c
+        b = 2ci; d = ci - c0; a = abs(b) < 1e-4 ? 1.0 : expm1(b) / b
+        c1 = abs(b) < 1e-4 ? 0.5 : (exp(b) / a - 1) / b; v2 = abs(b) < 1e-2 ? 1 / 3 : (1 + exp(b) - 2 * exp(b) / a) / b^2
+        n = max(n, abs(d) * sqrt(a * (1 + g * g)) / sqrt(max(1 + 2d * c1 + d * d * v2, SDMIN)))
     end
-    clamp(32 * ceil(Int, (3.9 * n / pi + 21) / 32), NHALF, NHMAX)
+    nc = ceil(Int, min(3.9 * n / pi, NHMAX - 21.0)); lo, hi = extrema(ci -> abs(ci - c0), c)
+    clamp(32 * ceil(Int, (nc + 21) / 32), NHALF, NHMAX), lo * sqrt(vm), hi * sqrt(vm), nc
+end
+"""the same with the start in the denominator (GLS detrending, `model_gls_fixed`) and c0 != 0: the start stays in V, U is not near c V, and T = U/sqrt(V) - c0 sqrt(V) lies
+about |c0| vm^{1/2}, up to U/sqrt(V), of the order |g|/2, with the spread |c0| sd(V)/(2 vm^{1/2}), sd(V) from the modulus of the transform near zero.  (By the formula above, no
+start in V, an intercept with c = -20, gamma0 = 2, c0 = -5, cbar = -7 had 4 half periods for 60, and F off by 5e-4.)"""
+function nhgls(Mo, cc::Float64, g::Float64, c0::Float64, vm::Float64)
+    W = [MWork(Mo)]; r = length(mgfparts(Mo, cc, complex(0.0, 1e-6), W[1])[3]); lD = zeros(ComplexF64, 1); cf = zeros(ComplexF64, 1); t = 0.1 / vm
+    direct!(lD, zeros(ComplexF64, r + 1, 1), zeros(ComplexF64, r, 1), cf, [sqrt(t)], 1:1, Mo, cc, r, true, W, [fixbuf(max(r, 1))], [0.0, 0.0])
+    vv = max(real(lD[1]) - 2 * g * g * real(cf[1]), 0.0) / t^2; m = abs(c0) * sqrt(vm); sd = sqrt(c0^2 * vv / (4vm) + SDMIN)
+    nc = ceil(Int, min(3.9 * m / sd / pi, NHMAX - 21.0))
+    clamp(32 * ceil(Int, (nc + 21) / 32), NHALF, NHMAX), max(m - g / 2, 0.0), m + g / 2, nc
+end
+"""the same above the unit root: the factor dies out later than the two formulas say (F at q between zero and the mass was off by up to 3e-7 with 25 half periods, and the
+half periods of the factor were not merged in at all with fewer), so from NCUP half periods on twice as many, and at least as many as are merged in.  With the start in the denominator
+(GLS detrending) the mass lies at m = E U/(E V)^{1/2} - c0 (E V)^{1/2}, the means from the node nearest to 1e-3 sqrt(R_t): U is near c V there, |c0| (E V)^{1/2} is not
+near m, and the merged half periods were the wrong ones (F off by up to 3e-4).  For large c the two terms nearly cancel: m to 1/500 of them."""
+function nhup((nh, mlo, mt, nc), G, g02::Float64, c0::Float64, shifted::Bool)
+    nc >= NCUP && (nc = max(2nc, NCCHIRP + 1))
+    if shifted
+        k = argmin(k -> abs(G.z[k] - 1e-3 * sqrt(G.Rt)), eachindex(G.z)); sv = sqrt(G.vm)
+        m = abs(g02 * real(G.N[1, k] / G.C[1, k]) / sv - c0 * sv); er = abs(c0) * sv / 500; mlo = max(m - er, 0.0); mt = m + er
+    end
+    nh, mlo, mt, nc
+end
+const RATIOGLS = Ref(1.3)                            # (GLS detrending with the start in the denominator, c > 0: the largest ratio of the panels above z = 1; with 1.5 F was off by up to 1e-5 at gamma0 < 1)
+const NCUP = 16                                      # (fewer: no error above 1e-11 seen without them)
+const SDMIN = 0.01                                   # (sd^2 is zero to the first order at c0 = -c for c << 0)
+const NCCHIRP = 25                                   # (fewer half periods of the factor: the base rule follows them)
+const YCHIRP = Ref(true)                             # (false: the base rule at every q)
+"""the rule Y in y for Psi (the turning side: S; jk tells its bucket) at a q much nearer zero than the mass of T: the start's factor exp(-i (m/q)^2 y^2) turns faster than the kernel, all of
+it below y = sqrt(pi) in the end, where the base rule has a few panels an octave.  The half periods of the factor are merged in, NGC2 points each, up to where it
+dies out (`nhstart`); one rule a bucket (m/q)^2 in [2^j, 2^{j+1}), kept in the table.  (Without it F at x = -2 was off by 5e-6 for no terms, c = -10, gamma0 = 25,
+and by 4e-5 for an intercept, c = gamma0 = 30 in size, where F is one.)"""
+function ychirp(Q::PQ2, T::LTab, q::Float64, Y::YN, jk::Int)
+    r2 = (Q.mt / q)^2
+    (Q.nc > NCCHIRP && r2 > 2 && YCHIRP[]) || return Y
+    j = floor(Int, log2(r2))
+    lock(YCHLOCK) do
+        get!(T.yr, (j, length(Y.edges), jk)) do
+            rm = 1 + 2.0^(j + 1); rl = max(2.0^j * (Q.mlo / Q.mt)^2, 1.0)
+            ymerge(Y, [sqrt(i * pi / rm) for i in 1:min(ceil(Int, Q.nc * rm / rl), floor(Int, rm * (Y.edges[end]^2 / pi - 21.5)), 4096)], NGC2)       # (never into the half periods that Euler's averages need)
+        end
+    end::YN
 end
 const NGC2 = 12
 """the rule in y for S on the turning side (the ray split): the base rule, and where |mu| > 2 the half periods of
@@ -2954,7 +3158,7 @@ function srule2(Q::PQ2, T::LTab, k::Int, kap::Float64, mu::Float64, nh::Int)
     abs(mu) <= 2 && return ybase(k, nh)
     j = floor(Int, log2(kap))
     lock(YCHLOCK) do
-        get!(T.yr, (j, nh)) do
+        get!(T.yr, (j, -nh, 0)) do                   # (-nh: no key of `ychirp`)
             klo = 2.0^j; mmax = 1 + 2klo; Yb = ybase(k, nh)
             ytop = min(sqrt(T.sg * Q.c0 * Q.lam * exp(-T.lb) / klo), Yb.edges[end-Yb.neul-1])
             ce = [sqrt(i * pi / mmax) for i in 1:ceil(Int, mmax * ytop^2 / pi)]
@@ -3026,17 +3230,44 @@ more than CHKMAX, or the transform's modulus from them exceeded one by more than
 called (counted).  The first measures the smoothness of the table and does not see an error of the transform that varies
 smoothly (a fixed start with two breaks or more until 19 December 2026: errors of order one in F at an indicator of
 zero); the other two look at the transform itself, at the set-up of the law."""
-const UNRESMAX = Ref(5e-9)                       # (1e-7 before round 3: linear trend, c = -40, g0 = 3 had 3.6e-8 and F off by 1e-8)
+const UNRESMAX = Ref(2e-8)                       # (1e-7 before round 3: linear trend, c = -40, g0 = 3 had 3.6e-8 and F off by 1e-8; 5e-9 until
+                                                 # December 2026, which refused right values on the turning side of large fixed starts, F good to 1e-12)
 const CHKMAX = Ref(1e-9)                         # (624 laws with a fixed start, c from -30 to 4, up to eight breaks: 1.5e-11 at most;
                                                  # the ten laws that were wrong until 19 December 2026 by the old rule: 3.9e-8 to 3.4e-3)
 const PHIMAX = Ref(1e-8)                         # (the weaker check: above one in three of those ten laws only)
 nodesok(Q::PQ2) = Q.chk <= CHKMAX[] && Q.lphi <= PHIMAX[]                                             # (NaN trips it)
-unresolved(Q::PQ2, q::Float64) = (T = Q.tabs[side(q) > 0 ? 1 : 2]; !nodesok(Q) || (T !== nothing && !(T.unres <= UNRESMAX[])))
+"has any base interval built so far been left unresolved?  (If not, no value need look further.)"
+anyunres(Q::PQ2) = !nodesok(Q) || any(T -> T !== nothing && !(T.unres <= UNRESMAX[]), Q.tabs)
+"""has the value at q (not in the gap) read a base interval left unresolved?  Only the intervals that q itself reads count (`yreach!`), so that the
+answer does not depend on the arguments asked for before (until December 2026 the largest of all intervals built decided)"""
+function unresolved(Q::PQ2, q::Float64)
+    nodesok(Q) || return true
+    T = Q.tabs[side(q) > 0 ? 1 : 2]; (T === nothing || T.unres <= UNRESMAX[]) && return false
+    isnan(T.unres) && return true
+    lo, hi = yreach!(Q, q)
+    b1 = clamp(searchsortedlast(BASES, lo), 1, NB); b2 = clamp(searchsortedlast(BASES, min(hi, T.ltop - 1e-9)), 1, NB)
+    any(b -> !(T.ur[b] <= UNRESMAX[]), b1:b2)
+end
+"""a fixed start: is a base interval of the table that the value at q reads left unresolved?  They are filled one after the other and the first such one
+ends it, so that a law is refused in a fraction of the time the whole table takes (which, unresolved, is filled to the last depth everywhere)"""
+function stuck(Q::PQ2, q::Float64)
+    Q.g02 != 0 || return false
+    T = tabof(Q, side(q)); T.unres <= UNRESMAX[] && all(b -> T.built[b], CORE) && return false
+    _, _, _, _, _, _, _, lo, hi = yplan(Q, q, side(q), nothing)
+    b1 = clamp(searchsortedlast(BASES, lo), 1, NB); b2 = clamp(searchsortedlast(BASES, min(hi, T.ltop - 1e-9)), 1, NB)
+    any(b -> T.built[b] && !(T.ur[b] <= UNRESMAX[]), b1:b2) && return true
+    batchable(Q) && !T.turn && ensure!(Q, T, BASES[CORE[1]], BASES[CORE[1]])
+    for b in b2:-1:b1; buildbase!(Q, T, b); T.ur[b] <= UNRESMAX[] || return true; end
+    false
+end
+"the same for the series on the gap: the nodes of `gapfit!`, on both sides"
+gapunres(Q::PQ2) = anyunres(Q) && any(k -> (x = QG * cos(pi * (k + 0.5) / NGAP); unresolved(Q, x)), 0:NGAP-1)
 "which of the guard's checks failed (for the warning)"
 function guardwhy(Q::PQ2)
     w = String[]
     any(T -> T !== nothing && !(T.unres <= UNRESMAX[]), Q.tabs) && push!(w, "leaves its table unresolved")
-    Q.chk <= CHKMAX[] || push!(w, "does not reproduce the fixed start's exponent at its nodes")
+    Q.chk == Inf && push!(w, "needs exponentials beyond the range of double precision")
+    Q.chk <= CHKMAX[] || Q.chk == Inf || push!(w, "does not reproduce the fixed start's exponent at its nodes")
     Q.lphi <= PHIMAX[] || push!(w, "has a transform of modulus above one")
     isempty(w) ? "does not pass its checks" : join(w, " and ")
 end
@@ -3047,21 +3278,22 @@ function classical_case(Q::PQ2)
     (!haskey(Q.kw, :vol) && Q.c isa Real) || return nothing
     TOP.classical_case(Q.D, Q.kw.start, Q.kw.gls)
 end
-"""a value Parab2 does not take (its guard: a table left unresolved beyond UNRESMAX), by a fixed rule: the classical (low-rank)
+"""a value Parab2 does not take (its guard: a table left unresolved beyond UNRESMAX), by a fixed rule: NaN with a fixed start or regimes; else the classical (low-rank)
 engine for a classical design, the general engine's inversion on paths otherwise or where the classical one refuses; a
 warning, once for each case, that names the case and the engine (`handwarn`)"""
 function handval(Q::PQ2, q::Float64, kind::Int)
-    # (a fixed start under regimes, or with GLS detrending in the denominator (kappa = 0): the inversion on paths does not
-    # compute the first and fails for the second where the guard trips, so there is no value)
-    if Q.g02 != 0 && (haskey(Q.kw, :vol) || (Q.kw.gls !== nothing && Q.lam == 0.5))
-        @warn("the t-ratio's distribution, $(Q.D.name), c = $(Q.c), c0 = $(Q.c0), gamma0 = $(Q.kw.gamma0)" * (haskey(Q.kw, :vol) ? " with regimes" : ", gls = $(Q.kw.gls)") *
+    # (a fixed start, or regimes, whose closed form the default route does not use: no value.  Where the guard trips the old engines are no reference: under regimes they do not compute the law, above the
+    # unit root and far from zero they are off by up to 0.06 or fail without a sign)
+    Q.neng += 1
+    if Q.g02 != 0 || (haskey(Q.kw, :vol) && nregimes(Q.kw.vol) > 1)
+        @warn("the t-ratio's distribution, $(Q.D.name), c = $(Q.c), c0 = $(Q.c0), gamma0 = $(Q.kw.gamma0)" * (haskey(Q.kw, :vol) ? " with regimes" : "") * (Q.kw.gls === nothing ? "" : ", gls = $(Q.kw.gls)") *
               ": the formula along parabolas $(guardwhy(Q)) here; NaN is returned", maxlog = 1, _id = hash((Q.D.name, Q.c, Q.c0, Q.kw, :nanfix)))
         return NaN
     end
-    Q.neng += 1; cas = classical_case(Q); g0 = Q.kw.start == :fixed ? Float64(Q.kw.gamma0) : 0.0
+    cas = classical_case(Q)
     if cas !== nothing
         try
-            v = TOP.DFExact.ltratio_dist_old(kind == 1 ? 2 : 1, q, cas, Float64(Q.c); c0 = Q.c0, g0, engine = :classical)
+            v = TOP.DFExact.ltratio_dist_old(kind == 1 ? 2 : 1, q, cas, Float64(Q.c); c0 = Q.c0, engine = :classical)
             handwarn(Q, "the classical engine", cas)
             return v
         catch err
@@ -3077,8 +3309,7 @@ function handval(Q::PQ2, q::Float64, kind::Int)
         err isa SingularException || rethrow()
         NaN
     end
-    handwarn(Q, eng * (Q.kw.start == :fixed && Q.c isa Real && Q.c > 0 ?
-             " (documented to 3.2e-6 only for a fixed start above the unit root)" : ""), cas)
+    handwarn(Q, eng, cas)
     isnan(v) && @warn("the t-ratio's distribution, $(Q.D.name), c = $(Q.c), x = $q: $eng returns no value here either; NaN is returned",
                       maxlog = 1, _id = hash((Q.D.name, Q.c, Q.c0, Q.kw.start, Q.kw.gamma0, :nan)))
     v
@@ -3096,19 +3327,19 @@ end
 """
     pcdf(Q, q) -> P(T <= q)
 
-The formula; for |q| < QG/2 with c0 = 0 the Chebyshev series through its values on [-QG, QG]; on the side on which the
-parabola turns (c0 != 0) the engine (counted in Q.neng).
+The formula; for |q| < QG/2 with c0 = 0 the Chebyshev series through its values on [-QG, QG]; where the
+guard trips `handval` (counted in Q.neng).
 """
 function pcdf(Q::PQ2, q::Real)
     q = Float64(q)
     isnan(q) && return NaN; q == -Inf && return 0.0; q == Inf && return 1.0
-    above(Q) && return handcdf(Q, q)
+    (above(Q) || !nodesok(Q)) && return handcdf(Q, q)      # (at once where the nodes' checks fail: no table is filled)
     if ingap(Q, q)
         Q.gap === nothing && gapfit!(Q)
-        (unresolved(Q, -1.0) || unresolved(Q, 1.0)) && return handcdf(Q, q)
+        gapunres(Q) && return handcdf(Q, q)
         return clenshaw(Q.gap[1], q / QG)
     end
-    engside(Q, q) && return handcdf(Q, q)
+    (engside(Q, q) || stuck(Q, q)) && return handcdf(Q, q)
     v = fcdf(Q, q)
     unresolved(Q, q) && return handcdf(Q, q)
     v
@@ -3117,13 +3348,13 @@ end
 function ppdf(Q::PQ2, q::Real)
     q = Float64(q)
     isnan(q) && return NaN; isinf(q) && return 0.0
-    above(Q) && return handpdf(Q, q)
+    (above(Q) || !nodesok(Q)) && return handpdf(Q, q)      # (at once where the nodes' checks fail: no table is filled)
     if ingap(Q, q)
         Q.gap === nothing && gapfit!(Q)
-        (unresolved(Q, -1.0) || unresolved(Q, 1.0)) && return handpdf(Q, q)
+        gapunres(Q) && return handpdf(Q, q)
         return clenshaw(Q.gap[2], q / QG)
     end
-    engside(Q, q) && return handpdf(Q, q)
+    (engside(Q, q) || stuck(Q, q)) && return handpdf(Q, q)
     # (numerator of rank one, c0 > 0: the density is infinite at x* = -2 sqrt(lam c0), where the chirp's frequency vanishes)
     (Q.c0 > 0 && Q.r == 1 && abs(q + 2 * sqrt(Q.lam * Q.c0)) <= 1e-12 * abs(q)) && return Inf
     v = fpdf(Q, q)
@@ -3138,18 +3369,28 @@ function prefill!(Q::PQ2, qs)
         if ingap(Q, q)
             Q.gap === nothing && gapfit!(Q)
         else
-            T, lq, mode, Y, YS, mu, lqe, lo, hi = yplan(Q, q, side(q), nothing); ensure!(Q, T, lo, hi)
-            if mode == 1 && T.turn && !TURNOLD[] && YDE[]   # (as `yint`: the panels near x* read A further down in L)
-                apanok1(Q, T, lq, mu, Y, exp((lq - T.lb) / 2), hi)
-            end
-            if mode == 2 && T.turn && !TURNOLD[] && YDE[] && !(APAIR[] && exp((2 * log(abs(q) / 2) - T.lb) / 2) >= YS.edges[end])
-                ybe = exp((lqe - T.lb) / 2)                  # (as `yint`: the rule with Euler reads A further down in L)
-                apanok(Q, T, lqe, Y, ybe, hi) || (ybe < 0.9 * Y.edges[end] && !aosc(T, lqe, Y, ybe)) ||
-                    ensure!(Q, T, lqe - Y.ylog[end] - 1e-9, hi)
-            end
+            yreach!(Q, q)
         end
     end
     nothing
+end
+"""fills the table where the value at q (not in the gap) reads it and returns that stretch of L, the further reach of the
+turning side's rules (`yint`) included"""
+function yreach!(Q::PQ2, q::Float64)
+    T, lq, mode, Y, YS, mu, lqe, lo, hi = yplan(Q, q, side(q), nothing); ensure!(Q, T, lo, hi)
+    (T.turn && !TURNOLD[] && YDE[]) || return lo, hi
+    if mode == 1                                     # (the panels near x* read A further down in L)
+        yz = apanok1(Q, T, lq, mu, Y, exp((lq - T.lb) / 2), hi)
+        yz > 0 && (lo = min(lo, lq - 2 * log(yz)))
+    elseif mode == 2 && !(APAIR[] && exp((lq - T.lb) / 2) >= YS.edges[end])
+        ybe = exp((lqe - T.lb) / 2)                  # (the panels, and the rule with Euler, read A further down in L)
+        if apanok(Q, T, lqe, Y, ybe, hi)
+            lo = min(lo, lqe - 2 * log(APANF * Y.edges[end]))
+        elseif !(ybe < 0.9 * Y.edges[end] && !aosc(T, lqe, Y, ybe))
+            lo = min(lo, lqe - Y.ylog[end] - 1e-9); ensure!(Q, T, lo, hi)
+        end
+    end
+    lo, hi
 end
 "the vector length from which `pcdf` and `ppdf` of a vector split it over the threads (the break-even measured on four threads: 8 values 1.0 times as fast, 16 values 1.5 times)"
 const NTHR = Ref(16)
@@ -3160,15 +3401,15 @@ include("DFClassic.jl")
 include("DFPar_fit.jl")
 for (fv, fs, fd, wh) in ((:pcdf, :pcdf, :pcdf_direct, 1), (:ppdf, :ppdf, :ppdf_direct, 2))
     @eval function $fv(Q::PQ2, qs::AbstractVector{<:Real}, short::Bool = SHORTCUTS[])
-        (short && length(qs) >= FITMIN[] && !above(Q) && !Q.far) || return $fd(Q, qs)
+        (short && length(qs) >= FITMIN[] && !above(Q) && nodesok(Q)) || return $fd(Q, qs)
         fitted(Q, qs, $wh, $fd)
     end
     @eval function $fd(Q::PQ2, qs::AbstractVector{<:Real})
         n = length(qs); out = Vector{Float64}(undef, n)
-        if n >= NTHR[] && nthr() > 1 && !above(Q)
+        if n >= NTHR[] && nthr() > 1 && !above(Q) && nodesok(Q)
             prefill!(Q, qs)
             # (a guard that has tripped hands values on to an engine and counts them: then serially)
-            if !(unresolved(Q, -1.0) || unresolved(Q, 1.0))
+            if !anyunres(Q)
                 Threads.@threads for i in 1:n; @inbounds out[i] = $fs(Q, qs[firstindex(qs)+i-1]); end
                 return out
             end
@@ -3366,9 +3607,9 @@ end
 function sq(Q::PQ2, rho::Float64)
     eta = (1 - rho^2) / (2 * rho^2)
     sreal!(Q, eta)
-    ok = !(unresolved(Q, -1.0) || unresolved(Q, 1.0))
+    ok = !anyunres(Q)
     k = yrulek(Q)
-    YD = ynodes(NHALF, 10, 20; kmin = -48, kfine = -48, osub = max(2, YBPAR[k][1]), nfh = YBPAR[k][2], ngyf = YBPAR[k][3])
+    YD = ynodes(Q.nh, 10, 20; kmin = -48, kfine = -48, osub = max(2, YBPAR[k][1]), nfh = YBPAR[k][2], ngyf = YBPAR[k][3])
     tabs = [LTab(1), LTab(-1)]
     for T in tabs; T.ltop = LTOP; end              # (built to LTOP, the one-term form above: no fit)
     SQ(Q, rho, eta, [prule(Q, 1, eta), prule(Q, -1, eta)], tabs, yrule(Q), YD, ok)
@@ -3499,7 +3740,7 @@ function sbuild!(S::SQ, T::LTab, bs::Vector{Int})
     T.nev += nev
     for (j, b) in enumerate(bs)
         for (lo, w, n, cv, cd) in acc[j]
-            ok(cv, cd) || (T.unres = max(T.unres, maximum(abs, cv[end-2:end]), maximum(abs, cd[end-2:end])))
+            ok(cv, cd) || unres!(T, b, max(maximum(abs, cv[end-2:end]), maximum(abs, cd[end-2:end])))
             U = n == 9 ? UM9 : n == 17 ? UM17 : UM33
             push!(T.off, length(T.V)); push!(T.mt, size(U, 1))
             append!(T.V, rmul(U, cv)); append!(T.Dv, rmul(U, cd))
@@ -3699,7 +3940,7 @@ argument: the formula along parabolas at x/rho with the parabolic transform of t
 (2 rho^2), which is the Poisson average of the law's real-axis table (`DFPar.SQ`; the law and its tables cached).  A first
 value costs the law's real tables on both sides and the shifted tables (5 to 40 ms on one thread for the designs DK, DU,
 DT), a further one about ten microseconds.  Where a real table is not resolved (`DFPar.unresolved`, a guard of the t-ratio's
-own functions) the normal average on the old engines (`mixture_both`) instead, with a warning.
+own functions) the normal average on the old engines (`mixture_both`) instead, or NaN with a fixed start, with a warning.
 """
 function shift_both(D::Determ, x::Vector{Float64}, c::Float64, rho::Float64, c0::Float64, start::Symbol, gamma0::Float64)
     shift_vals(D, x, c, rho, c0, start, gamma0, 1), shift_vals(D, x, c, rho, c0, start, gamma0, 2)
@@ -3709,10 +3950,12 @@ shift of the argument"""
 function shift_vals(D::Determ, x::Vector{Float64}, c::Float64, rho::Float64, c0::Float64, start::Symbol, gamma0::Float64, which::Int)
     S = lock(() -> par_slaw(D, c, c0, start, gamma0, rho), LAWLOCK)::DFPar.SQ
     if !S.ok
+        fx = start == :fixed && gamma0 != 0          # (no value from the old engines with a fixed start, as in `handval`)
         @warn("a normal component, $(D.name), c = $c" * (c0 != 0 ? ", c0 = $c0" : "") * (start == :zero ? "" : ", start = :$start") *
               (start == :fixed ? ", gamma0 = $gamma0" : "") * ", rho = $rho: the formula along parabolas leaves the table of the " *
-              "t-ratio unresolved here, and the values are taken from the normal average on the old engines", maxlog = 1,
+              "t-ratio unresolved here, and " * (fx ? "NaN is returned" : "the values are taken from the normal average on the old engines"), maxlog = 1,
               _id = hash((D.name, c, c0, start, gamma0, rho)))
+        fx && return fill(NaN, length(x))
         return mixture_both(D, x, c, rho, c0, start, gamma0)[which]
     end
     lock(LAWLOCK) do

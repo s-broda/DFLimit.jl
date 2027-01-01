@@ -94,13 +94,12 @@ a function of omega alone, is tabulated in log|omega| where an argument needs it
 function or of the density is then one integral of a kernel that is the same for every law.
 
 The first value of a law pays for the table: 0.5 to 2 ms for the designs of the lead paper's tables at and below the
-unit root on one thread (4 to 7 ms at c = 2, where the transform is not computed from blocks), and 3 to 9 ms on the side
+unit root on one thread (1 to 2 ms at c = 2), and 2 to 7 ms on the side
 on which the parabola turns back (c0 > 0 with x < 0, c0 < 0 with x > 0). Every further value takes about three
 microseconds, about eight on the turning side. The whole distribution function at 1,000 arguments takes 3.5 to 5 ms from
-scratch on one thread and 2 to 8 ms on four, for those designs at and below the unit root (11 to 14 ms at c = 2 on one
-thread; December 31, 2026, on mains power, with the shortcuts off, so that every value comes from the formula), and 17
-to 32 ms (10 to 20 on four) on the side on which the parabola turns (December 3, 2026, on mains power; thirteen laws
-with c0 != 0).
+scratch on one thread and 2 to 8 ms on four, for those designs at and below the unit root (6 to 7 ms at c = 2 on one
+thread; January 1, 2027, on mains power, with the shortcuts off, so that every value comes from the formula), and 10
+to 14 ms (6 on four, for an intercept and c = c0 = -10) on the side on which the parabola turns.
 There the function of omega has an oscillating part, which is separated at the turn of the parabola by a ray on which
 it decays, and the two smooth parts are tabulated.
 The last eight laws are kept in a cache, so that a loop of scalar calls does not rebuild the table
@@ -115,10 +114,10 @@ or `:mixture`, `verified = true`, `rho = -1`, or c outside the formula's range. 
 the old checked engines, the classical engine for a case string and the general engine otherwise, and compares (NaN and
 a warning where they differ by more than `vtol`). And
 where the guard of a law trips (its table is not resolved, or with a fixed start the exponent of the transform is not
-reproduced at a node of its grid), the value is handed to those engines with a warning that names the case: in
-a sweep of 2,253 laws over the package's range (every kind of design, the three starts, c from -550 to 12, c0 up to
-+-15, gamma0 up to 5) this happens only at arguments within 1e-7 of zero for a fixed start with c0 = 0 and
-|c gamma0| of 750 and more. Above c = 12 the six functions raise an `ArgumentError`, and with a fixed start above
+reproduced at a node of its grid), the value is handed to those engines with a warning that names the case; with a fixed
+start it is NaN instead, with the same warning (above the unit root from gamma0 = 13 at c = 4, 15 at c = 3 and 24 at c = 2 on, later with more
+trend functions, and from gamma0 of about 60 to 100 at smaller c, with c0 far above c in single laws from 9; at and below it from |c gamma0| of about 800 or gamma0 of about 100, with no deterministic terms and c0 = c near zero
+from gamma0 = 30). Above c = 12 the six functions raise an `ArgumentError`, and with a fixed start above
 c = 4: beyond, the tables of some designs fail, and the old engines are documented to 3e-6 only and refuse some of
 the cases.
 
@@ -581,9 +580,12 @@ julia> power_envelope(-7)                             # the power envelope at c 
 0.4994019828155684
 ```
 
-The engine is multithreaded: start Julia with `julia -t auto` (or set the environment variable
-`JULIA_NUM_THREADS=auto`). It runs its loops on `DFLimit.DFExact.NWORKERS[]` tasks, by default the smaller of the
-number of threads and the number of cores; set it to change that.
+The engine is multithreaded and uses all the threads that Julia was started with: `julia -t auto` (or the environment variable
+`JULIA_NUM_THREADS=auto`). On a Mac `auto` counts the performance cores only, and it pays to ask for all cores, `julia -t 10`
+on an M4 with four performance and six efficiency cores: many laws in one call (`dist_cdf_each`), or 100,000 arguments of one law,
+then take about a quarter less time than on four threads; one value of one law takes the same on any number. The classical engine and the
+inversion on paths run their loops on `DFLimit.DFExact.NWORKERS[]` tasks, by default the smaller of the number of threads and
+the number of cores; set it to change that.
 
 The batched sums of the line integral take the exponentials of all their nodes at once from a vector library where one
 is at hand. On macOS that is Apple's Accelerate framework, part of the system, which the package uses without being

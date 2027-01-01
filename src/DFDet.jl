@@ -86,7 +86,8 @@ end
 dval(D::Determ, r::Real) = (j = piece(D, r); [evalpoly(r - poff(D, j), view(D.C[j], :, i)) for i in 1:nreg(D)])
 dkey(D::Determ) = hash((D.br, D.C, D.loc, D.detrend))
 
-"""trend(p): d = (1, r, ..., r^p); p = -1 no deterministic terms (case DK), 0 intercept (DU), 1 linear trend (DT)."""
+"""trend(p): d = (1, r, ..., r^p); p = -1 no deterministic terms (case DK), 0 intercept (DU), 1 linear trend (DT).  For high orders `ltrend(p)`, the
+same span in an orthogonal basis: from p = 14 the powers do not resolve it in double precision (a warning, `resolved`)."""
 function trend(p::Int)
     p >= -1 || error("trend: p >= -1")
     K = p + 1; deg = max(p, 0)
@@ -215,8 +216,7 @@ end
     ltrend(p) -> Determ
 
 The polynomial trend of order p in the orthonormal (shifted Legendre) basis sqrt(2k + 1) P_k(2r - 1), k = 0..p: the same
-span as trend(p), hence the same statistic, with G = I instead of a Hilbert matrix (condition 5e11 at p = 8, where the
-eigenvalue threshold of `prep` would drop directions of the monomial basis).
+span as trend(p), hence the same statistic, with G = I instead of a Hilbert matrix (condition 5e11 at p = 8, 2e18 at p = 12).
 """
 function ltrend(p::Int)
     function leg(r)
@@ -400,7 +400,7 @@ end
 """whether the span of the regressors of D is closed under (piecewise) differentiation: the residuals of d' after projection
 on span d vanish (the Gram matrix R of `kappa_span`, relative to int d' d'^T)"""
 function closed_under_derivative(D::Determ)
-    K = nreg(D); np = npc(D)
+    D = resolved(D); K = nreg(D); np = npc(D)
     K == 0 && return true
     F = [hcat(D.C[j], dcoef(D.C[j])) for j in 1:np]
     Gf = gram(F, D.br, D.loc)
@@ -417,25 +417,105 @@ function dcoef(C::Matrix{Float64})
     end
     Dm
 end
-# Gram matrix of the columns of F[j] (piecewise polynomials) on [0, 1]
-function gram(F::Vector{Matrix{Float64}}, br::Vector{Float64}, loc::Bool = false)
-    n = size(F[1], 2); deg = size(F[1], 1) - 1
-    G = zeros(n, n)
-    if loc
-        # local coefficients: Gauss-Legendre with deg + 2 nodes per piece (exact for the products), on the values (the
-        # sum of the products of the monomial coefficients would cancel quadratically at high degree)
-        z, w = glrule(deg + 2)
-        for j in 1:length(F)
-            L = br[j+1] - br[j]
-            V = [evalpoly(L * z[q], view(F[j], :, a)) for q in eachindex(z), a in 1:n]
-            G .+= transpose(V) * (V .* (L .* w))
+"""the Gram matrix int F'F of the columns of F[j] (piecewise polynomials) on [0, 1]: S'S with S of `nodal`, exact for the products.  (On the values: the sum of the
+products of the monomial coefficients cancels quadratically at high degree.)"""
+gram(F::Vector{Matrix{Float64}}, br::Vector{Float64}, loc::Bool = false) = (S = nodal(F, br, loc); G = transpose(S) * S; (G .+ transpose(G)) ./ 2)
+
+# ---------- the span of a design: singular values of the coefficients, not eigenvalues of the Gram matrix ----------
+"""the matrix S with S'S = int F'F (`gram`): the values of the columns at deg + 1 Gauss-Legendre nodes on every piece times the root of the weight, which are
+the coefficients of the columns in an orthonormal polynomial basis on the piece up to a rotation.  Its singular values are those of the functions, where the
+Gram matrix has their squares (av = true: the sums of the absolute values of the terms, for the rounding of the values)"""
+function nodal(F::Vector{Matrix{Float64}}, br::Vector{Float64}, loc::Bool; av::Bool = false)
+    n = size(F[1], 2); m = size(F[1], 1); z, w = glrule(m); S = zeros(m * length(F), n)
+    for j in eachindex(F), q in 1:m
+        L = br[j+1] - br[j]; r = loc ? L * z[q] : br[j] + L * z[q]; sw = sqrt(L * w[q])
+        for i in 1:n
+            v = 0.0; for k in m:-1:1; v = v * r + (av ? abs(F[j][k, i]) : F[j][k, i]); end
+            S[(j-1)*m+q, i] = sw * v
         end
-        return (G .+ transpose(G)) ./ 2
     end
-    for j in 1:length(F), a in 1:n, b in 1:n, k in 0:deg, l in 0:deg
-        G[a, b] += F[j][k+1, a] * F[j][l+1, b] * (br[j+1]^(k + l + 1) - br[j]^(k + l + 1)) / (k + l + 1)
+    S
+end
+"a component of the derivatives below this times their size is left out of the basis g (`spanbasis`): the law moves by about as much"
+const SPAN_TOL = 1e-10
+"""
+    spanbasis(Fs, br, loc) -> (g, Phis, p)
+
+An orthonormal basis g (coefficients on the pieces, p columns) of the span of the functions in the blocks Fs (d and d'; delta and delta''; ...), and the
+coefficients Phi_b of each block, F_b = Phi_b g: the singular value decomposition of `nodal`, every block scaled to size one.
+"""
+function spanbasis(Fs::Tuple, br::Vector{Float64}, loc::Bool)
+    Ss = map(F -> nodal(F, br, loc), Fs); sc = map(S -> (x = sqrt(maximum(sum(abs2, S; dims = 1); init = 0.0)); x > 0 ? x : 1.0), Ss)
+    E = svd(reduce(hcat, map((S, x) -> S ./ x, Ss, sc))); keep = E.S .> SPAN_TOL * maximum(E.S); lv = E.S[keep]; p = length(lv); V = E.V[:, keep]
+    K = size(Fs[1][1], 2)
+    g = [reduce(hcat, map((F, x) -> F[j] ./ x, Fs, sc)) * V * Diagonal(1 ./ lv) for j in eachindex(Fs[1])]
+    g, ntuple(b -> sc[b] .* (V[(b-1)*K+1:b*K, :] * Diagonal(lv)), length(Fs)), p
+end
+"""the condition of the trend functions (each scaled to norm one) from which `resolved` changes the basis, and the largest sum of the absolute values of the terms
+of an orthonormal function on a piece, relative to its size, before the piece is cut"""
+const RESOLVE_COND = 1e3
+const RESOLVE_AMP = 1e4
+"a smallest singular value within this factor of the rounding is warned of"
+const RESOLVE_WARN = 1e4
+"""
+    resolved(D) -> Determ
+
+D itself where its trend functions are well conditioned; else a design with the same span whose trend functions are orthonormal, in local coefficients on pieces short
+enough that their terms do not cancel.  The limit depends on the span alone, and what is computed from a design in an ill-conditioned basis loses the condition's digits
+(monomials: 4e3 at degree 5, 1e9 at degree 12).  The basis comes from the singular values of the coefficients (`nodal`), so that the condition enters once; in the monomials
+of a polynomial trend on one piece it does not enter at all, the orthonormal functions being those of all polynomials.  A direction is dropped when its singular value is zero to
+rounding, a linear dependence.  When the smallest one kept is not far above that, the span is not resolved in double precision, with a warning.  (Until December 2026
+the rank was decided by the eigenvalues of the Gram matrix, the squares, and trend(8) lost a direction without a warning: F off by 0.13 at c = 0, x = -4.)
+"""
+function resolved(D::Determ)
+    K = nreg(D); K == 0 && return D
+    np = npc(D); m = size(D.C[1], 1)
+    S = nodal(D.C, D.br, D.loc); nr = [norm(view(S, :, i)) for i in 1:K]; ok = findall(>(0), nr)
+    S = S[:, ok] ./ nr[ok]'; E = blas1f(() -> svd(S), !blas_small(D))
+    # the rounding of the functions' values: of the sums of their terms, and for coefficients made from values (`fdesign`) by how the pieces meet
+    A = nodal(D.C, D.br, D.loc; av = true); am = maximum(i -> norm(view(A, :, i)) / nr[i], ok; init = 0.0); nu = eps() * max(size(S)..., am)
+    if D.loc
+        jt = jumptol(D)
+        for j in 1:np-1, i in ok
+            x = abs(evalpoly(D.br[j+1] - D.br[j], view(D.C[j], :, i)) - D.C[j+1][1, i]); x <= jt[i] && (nu = max(nu, min(x / nr[i], 1e-9)))
+        end
     end
-    G
+    tol = 8 * nu * maximum(E.S; init = 0.0); r = count(>(tol), E.S)
+    if r == K && E.S[r] * RESOLVE_COND > E.S[1] && (D.loc || am <= RESOLVE_AMP)
+        # (a trend function 1e3 times as large as another: in units of their norms)
+        return maximum(nr) <= RESOLVE_COND * minimum(nr) ? D : Determ(D.br, [C ./ nr' for C in D.C], D.name, D.loc, D.detrend)
+    end
+    r > 0 && E.S[r] < RESOLVE_WARN * tol && @warn("the trend functions of the design ($(D.name)) are nearly linearly dependent as they are written (smallest singular value " *
+        "$(round(E.S[r] / E.S[1], sigdigits = 2)) of the largest, rounding $(round(tol / E.S[1], sigdigits = 2))): their span, on which alone the distribution depends, is not resolved in " *
+        "double precision, and the values can be of another span. Write the same span in an orthogonal basis: ltrend(p) for a polynomial trend of order p, orthogonal polynomials in fdesign otherwise",
+        maxlog = 1, _id = dkey(D))
+    # local coefficients already (`fdesign`: pieces that are short enough): the combinations of the columns
+    D.loc && return Determ(D.br, [(D.C[j][:, ok] ./ nr[ok]') * (E.V[:, 1:r] * Diagonal(1 ./ E.S[1:r])) for j in 1:np], D.name, true, D.detrend)
+    # the orthonormal functions: values at the nodes -> Legendre coefficients on the piece -> monomials on its parts
+    z, w = glrule(m); U = E.U[:, 1:r]
+    leg(x) = (P = zeros(m); P[1] = 1; m > 1 && (P[2] = x); for k in 1:m-2; P[k+2] = ((2k + 1) * x * P[k+1] - k * P[k]) / (k + 1); end; [sqrt(2k - 1) * P[k] for k in 1:m])     # orthonormal on [0, 1], x = 2r - 1
+    Lz = reduce(hcat, [leg(2z[q] - 1) for q in 1:m])                            # (degree + 1) x nodes
+    T = zeros(m, m)                                                             # sqrt(2l + 1) P_l(2r - 1) = sum_k (-1)^(l+k) C(l,k) C(l+k,k) r^k
+    for l in 0:m-1; t = isodd(l) ? -1.0 : 1.0; for k in 0:l; T[k+1, l+1] = sqrt(2l + 1) * t; t *= -(l - k) * (l + k + 1) / (k + 1)^2; end; end
+    br = Float64[]; C = Matrix{Float64}[]
+    for j in 1:np
+        a = D.br[j]; L = D.br[j+1] - a
+        c = Lz * (sqrt.(w) .* U[(j-1)*m+1:j*m, :]) ./ sqrt(L)
+        for n in 1:m
+            parts = Matrix{Float64}[]; amp = 0.0
+            for q in 0:n-1
+                # the function's values at the part's nodes, its Legendre coefficients there and the powers of (r - left end)/h
+                V = reduce(vcat, [permutedims(leg(2 * (q + z[i]) / n - 1)) * c for i in 1:m])
+                M = Lz * (w .* V); mx = maximum(abs, M; init = 0.0); M = T * map(x -> abs(x) < 4eps() * mx ? 0.0 : x, M)
+                for i in 1:r; amp = max(amp, sum(abs, view(M, :, i)) / max(maximum(abs, view(V, :, i)), 1e-3 * norm(view(c, :, i)), 1e-300)); end
+                push!(parts, M ./ [(L / n)^k for k in 0:m-1])
+            end
+            (amp <= RESOLVE_AMP || n == m) || continue
+            for q in 0:n-1; push!(br, a + L * q / n); push!(C, parts[q+1]); end
+            break
+        end
+    end
+    Determ([br; 1.0], C, D.name, true, D.detrend)
 end
 
 """
@@ -528,6 +608,7 @@ jumps(D::Determ) = jumpsizes(D)[1]
 function prep(D::Determ)
     D.detrend == :weighted && throw(ArgumentError(WEIGHT_GLS_MSG))
     D.detrend in (:onestep, :first) || throw(ArgumentError("the statistic of the design must be :onestep or :first"))
+    D = resolved(D)
     K = nreg(D); np = npc(D); deg = size(D.C[1], 1) - 1; br = copy(D.br)
     jl, Dl = jumpsizes(D)
     nj = length(jl)
@@ -535,16 +616,9 @@ function prep(D::Determ)
         g = [zeros(deg + 1, 0) for _ in 1:np]; p = 0
         G = zeros(0, 0); Pm = zeros(0, 0); Phid = zeros(0, 0); Phin = zeros(0, 0)
     else
-        F = [hcat(D.C[j], dcoef(D.C[j])) for j in 1:np]
-        Gf = gram(F, br, D.loc)
-        E = eigen(Symmetric(Gf))
-        keep = E.values .> 1e-11 * maximum(E.values)
-        U = E.vectors[:, keep]; lam = E.values[keep]; p = length(lam)
-        g = [F[j] * U * Diagonal(1 ./ sqrt.(lam)) for j in 1:np]
-        Phi = U * Diagonal(sqrt.(lam))
-        Phid = Phi[1:K, :]; Phin = Phi[K+1:2K, :]
-        G = Gf[1:K, 1:K]
-        Pm = Phid' / G                                    # p x K: m' G^{-1} = z' Pm
+        g, (Phid, Phin), p = spanbasis((D.C, dcoef.(D.C)), br, D.loc)
+        G = gram(D.C, br, D.loc)
+        Fq = qr(Matrix(Phid')); Pm = Matrix(Fq.Q) / transpose(Fq.R)      # p x K: m' G^{-1} = z' Pm, Pm = Phid' G^{-1} (without G, whose condition is the square)
         # the basis reproduces d and d' (f = Phi g on the span)
         maximum(abs, Phid * Phid' - G) < 1e-10 * maximum(abs, G) || error("prep: basis does not reproduce G")
     end
@@ -609,7 +683,7 @@ the zero start (one root of each sign, or a_0 = 0 and the matrices above where d
 others.
 """
 function prep_gls(D::Determ, cbar::Real)
-    q = gls_parts(D, cbar)
+    D = resolved(D); q = gls_parts(D, cbar)
     if q.k == 0
         np = npc(D); deg = size(D.C[1], 1) - 1
         A = fill(0.5, 1, 1); B = zeros(1, 1)
@@ -642,7 +716,7 @@ function gls_parts(D::Determ, cbar::Real)
     (cbar < 0 && isfinite(cbar)) || throw(ArgumentError("GLS detrending needs cbar < 0 (a finite number)"))
     D.detrend == :first && throw(ArgumentError(FIRST_GLS_MSG))
     weighted = D.detrend == :weighted
-    K = nreg(D); np = npc(D); br = copy(D.br)
+    D = resolved(D); K = nreg(D); np = npc(D); br = copy(D.br)
     # the directions b with d(0)' b = 0 (not with the first observation weighted) and Delta_i' b = 0
     rows = weighted ? [zeros(1, K)] : [permutedims(dval(D, 0.0))]
     for dl in jumpsizes(D)[2]; push!(rows, permutedims(dl)); end
@@ -672,13 +746,7 @@ function gls_parts(D::Determ, cbar::Real)
     end
     nj = length(jl)
     # orthonormal basis of span{delta, delta''}
-    F = [hcat(Cd[j], Cd2[j]) for j in 1:np]
-    Gf = gram(F, br, D.loc)
-    E = eigen(Symmetric(Gf))
-    keep = E.values .> 1e-11 * maximum(E.values)
-    U = E.vectors[:, keep]; lv = E.values[keep]; p = length(lv)
-    g = [F[j] * U * Diagonal(1 ./ sqrt.(lv)) for j in 1:np]
-    Phi = U * Diagonal(sqrt.(lv)); Phid = Phi[1:k, :]; Phi2 = Phi[k+1:2k, :]
+    g, (Phid, Phi2), p = spanbasis((Cd, Cd2), br, D.loc)
     maximum(abs, Phid * Phid' - Gd) < 1e-10 * maximum(abs, Gd) || error("prep_gls: basis does not reproduce G_d")
     N = 1 + nj + p
     H = zeros(k, N); H[:, 1] .= psi1
@@ -1058,7 +1126,7 @@ phi(0) != 0) and 1/2 otherwise.  alpha is the element of S with the largest phi(
 for kappa = 1/2).  A check of `fixed_shift`, not used by the engine.
 """
 function kappa_span(D::Determ)
-    K = nreg(D); np = npc(D)
+    D = resolved(D); K = nreg(D); np = npc(D)
     K == 0 && return 0.5, Float64[]
     F = [hcat(D.C[j], dcoef(D.C[j])) for j in 1:np]
     Gf = gram(F, D.br, D.loc)
@@ -4428,11 +4496,11 @@ variance path (vol = volpath(breaks, omega)), by the formula along parabolas (Gi
 module DFPar): one rule for every design, c and c0.  c must be at most 12 (every element of a vector c): beyond, the
 transform is not resolved in double precision, and an ArgumentError is raised; with a fixed start (gamma0 != 0) c must be
 at most 4 (beyond, the table is not resolved for gamma0 of order one; an ArgumentError).  Where the method's guard trips
-(its table left unresolved: a few fixed starts with a large |c gamma0|, and no deterministic terms above the unit root with
+(its table left unresolved: a few fixed starts with a large gamma0, most of them above the unit root, and no deterministic terms above the unit root with
 c0 near c; or, with a fixed start, the exponent of the transform not reproduced at a node of its grid), the
 value is taken from the old engines by a fixed rule (the classical engine for a classical case, the general engine's
-inversion on paths otherwise), or is NaN where they are not dependable: a fixed start under regimes, or with gls and
-trend functions that do not vanish at the origin; a warning names the case and the reason. A fixed start under regimes
+inversion on paths otherwise), or is NaN with a fixed start, for which they are not dependable there; a warning names the
+case and the reason. A fixed start under regimes
 takes the largest |c| times |gamma0|/omega_1 up to 500 (`VOL_FIXED_CG`), and with gls and trend functions that do not
 vanish at the origin |c gamma0| (|c gamma0| (int delta_0^2)^{1/2}, over omega_1 with regimes) up to 200, or 50 with c0
 != 0 (`DFPar.GLS_FIXED_CG`, `GLS_FIXED_CG0`); an ArgumentError beyond.

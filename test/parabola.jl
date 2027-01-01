@@ -396,31 +396,15 @@ errp(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprin
         F = dist_cdf(A3, xs, 2.99; c0 = 2.99, start = :fixed, gamma0 = 2.0); f = dist_pdf(A3, xs, 2.99; c0 = 2.99, start = :fixed, gamma0 = 2.0)
         @test all(diff(F) .> 0) && all(f .> 0) && 0 < F[1] < 2e-3 && 0.05 < F[end] < 0.07
     end
-    @testset "a fixed start far out keeps the route with the guard, and the formula there" begin
-        # Far out the formula's rule in y ends too early (F off by 2e-7, 1.5e-6 and 1.1e-5 in the three laws below, by blocks and by
-        # single arguments alike).  Above FARCG the arguments are taken one at a time, their scatter trips the guard, and the
-        # inversion on paths returns the values.  REFERENCE: the integral over J(1) of the inverted transform of V in 400 bits,
-        # no code of the package (dev/fastprofile/fixedref.jl)
-        PD = DP.DFPar
+    @testset "a fixed start far out: three laws in 400 bits" begin
+        # The integral over J(1) of the inverted transform of V in 400 bits, no code of the package (dev/fastprofile/fixedref.jl).  With 64 half
+        # periods in y F was off by 2e-7, 1.5e-6 and 1.1e-5 here (see farstart.jl)
         for (c, x, r) in ((-60.0, [-34.3, -33.3, -32.3], [0.02677342037011264, 0.51628331345873472, 0.98087593796395487]),
                           (-80.0, [-39.5, -38.5, -37.5], [0.021446321643389113, 0.47929186733769198, 0.97573591457374051]),
                           (-100.0, [-44.05, -43.01, -42.0], [0.020371433455648488, 0.50361616145937053, 0.97996650774943216]))
-            F = @test_logs (:warn, r"values are taken from") match_mode = :any dist_cdf(trend(-1), x, c; start = :fixed, gamma0 = 6.0)
+            F = @test_logs min_level = Logging.Warn dist_cdf(trend(-1), x, c; start = :fixed, gamma0 = 6.0)
             @test maximum(abs, F .- r) < 1e-10
         end
-        kf = (; start = :fixed, gamma0 = 5.0)
-        @test !PD.parab2(trend(0), -19.9; kf...).far && PD.parab2(trend(0), -20.1; kf...).far && !PD.parab2(trend(0), -200.0).far
-        V = volpath([0.5], [1.0, 2.0]); w = V.om[1]          # (gamma0 in units of the first regime's standard deviation)
-        @test !PD.parab2(trend(0), -19.9; start = :fixed, gamma0 = 5w, vol = V).far && PD.parab2(trend(0), -20.1; start = :fixed, gamma0 = 5w, vol = V).far
-        # the longer rule in y and the finer grid in z (off by default): the formula itself is right far out
-        try
-            PD.STARTPHASE[] = true; PD.LONGY[] = true
-            Q = PD.parab2(trend(-1), -60.0; start = :fixed, gamma0 = 6.0)
-            @test Q.nh == 128 && maximum(abs, [PD.fcdf(Q, x) for x in (-34.3, -33.3, -32.3)] .- [0.02677342037011264, 0.51628331345873472, 0.98087593796395487]) < 1e-9
-        finally
-            PD.STARTPHASE[] = false; PD.LONGY[] = false
-        end
-        @test PD.parab2(trend(0), -400.0).nh == PD.NHALF
     end
     @testset "a quantile: a converged Newton step just outside the bracket" begin
         # rounding can put the last step just outside the bracket; the search then bisected away from the root and stopped up
@@ -448,14 +432,16 @@ errp(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprin
         # one.  With a fixed start each node now compares the exponent from its stored coefficients with the linear
         # system's (`expchk`; Q.chk, at most 1.5e-11 in 624 laws) and looks at the transform's modulus (Q.lphi).  With the
         # numerator from the one circle again (NCIRC[] = false) the laws above read 3.9e-8 to 3.4e-3: the guard trips, a
-        # warning names the reason and the old engine's value is returned.  What the one circle returns with the node
+        # warning names the reason and no value is returned (until December 2026 the old engine's).  What the one circle returns with the node
         # checks off depends on the rounding of the machine (at the argument below wrong by 4e-4 on one, by 3e-9 to order
         # one in the C engine, and on GitHub's machines the guard trips for another reason), so that nothing is tested on
         # it; the check itself read 5e-8 to 9e-8 on all the machines tried.  The guard's wiring is tested
         # with the shipped rule and a threshold of zero, and verified = true with a tolerance that cannot be met: NaN and a
         # warning with both values, where the formula's value was returned until 19 December 2026
         PD = DP.DFPar
+        # (the closed form of one regime, FIXTREE[] = false: the blocks have their numerator from determinants, without circles, and no such check)
         A3 = perron(:A, [0.05, 0.5, 0.95]); kw = (; c0 = 2.99, start = :fixed, gamma0 = 2.0); Fr = 0.013386465893
+        PD.FIXTREE[] = false; DP.par_clear!()
         Q = PD.parab2(A3, 2.99; kw...)
         @test 0 < Q.chk < 1e-10 && Q.lphi <= 0 && PD.nodesok(Q)
         Q0 = PD.parab2(perron(:C, [0.05, 0.1, 0.15, 0.2, 0.25, 0.3]), -5.0)          # (no fixed start: nothing is checked)
@@ -467,12 +453,12 @@ errp(f) = try; f(); ""; catch e; e isa ArgumentError ? e.msg : "other: " * sprin
             Qb = PD.parab2(A3, 2.99; kw...)
             @test !PD.nodesok(Qb)
             F = @test_logs (:warn, r"does not reproduce the fixed start's exponent at its nodes") match_mode = :any dist_cdf(A3, [-2.455], 2.99; kw...)
-            @test abs(F[1] - Fr) < 1e-6                                              # (the inversion on paths)
+            @test isnan(F[1])                                                        # (a fixed start: no value from the old engines)
             PD.NCIRC[] = true; PD.CHKMAX[] = 0.0; DP.par_clear!()                    # (the shipped rule, a threshold of zero)
             F = @test_logs (:warn, r"does not reproduce the fixed start's exponent at its nodes") match_mode = :any dist_cdf(A3, [-2.455], 2.99; kw...)
-            @test abs(F[1] - Fr) < 1e-6
+            @test isnan(F[1])
         finally
-            PD.NCIRC[] = true; PD.CHKMAX[] = 1e-9; PD.PHIMAX[] = 1e-8; DP.par_clear!()
+            PD.NCIRC[] = true; PD.CHKMAX[] = 1e-9; PD.PHIMAX[] = 1e-8; PD.FIXTREE[] = true; DP.par_clear!()
         end
         # (on some processor the two evaluations may agree to the last bit at an argument: there the value, elsewhere NaN)
         xv = [collect(range(-2.6, -2.3; length = 20)); NaN]; Fv = dist_cdf(A3, xv, 2.99; kw...)

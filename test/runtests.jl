@@ -614,6 +614,11 @@ Base.include(Module(), joinpath(@__DIR__, "parabola.jl"))
 Base.include(Module(), joinpath(@__DIR__, "extensions", "tree.jl"))
 DFLimit.shortcuts!(get(ENV, "DFLIMIT_TEST_SHORTCUTS", "true") == "true")
 Base.include(Module(), joinpath(@__DIR__, "parabola.jl"))          # the t-ratio's distribution functions on the formula along parabolas
+Base.include(Module(), joinpath(@__DIR__, "farstart.jl"))          # a fixed start near zero and far from it, against values computed apart from the package
+Base.include(Module(), joinpath(@__DIR__, "startgrid.jl"))         # a fixed start: laws refused that need not be, far starts above the unit root, the range of double precision
+Base.include(Module(), joinpath(@__DIR__, "regimeblocks.jl"))      # regimes on the transfer matrices throughout: high degrees, far starts, GLS with a fixed start
+Base.include(Module(), joinpath(@__DIR__, "spans.jl"))              # trend functions nearly or exactly dependent as they are written: the law of the span
+Base.include(Module(), joinpath(@__DIR__, "nodes.jl"))              # the transform a panel at a time against node after node, one regime by blocks against its closed form
 Base.include(Module(), joinpath(@__DIR__, "glsstart.jl"))          # GLS detrending with the stationary start
 Base.include(Module(), joinpath(@__DIR__, "paper_parity.jl"))      # the starts of the paper for the other statistics and under regimes
 Base.include(Module(), joinpath(@__DIR__, "weightfirst.jl"))       # GLS detrending with the first observation weighted
